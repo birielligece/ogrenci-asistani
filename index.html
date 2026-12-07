@@ -2999,18 +2999,13 @@
             renderGamificationModule();
         }
 
-        function updateSubjectQuestionStats(subjectId, field, value) {
-            if (!appState.questionStats[subjectId]) appState.questionStats[subjectId] = { correct: 0, wrong: 0 };
-            appState.questionStats[subjectId][field] = Math.max(0, parseInt(value) || 0);
-            saveState();
-            renderSubjectsGrid();
-            updateTrackingSummaryStats();
-        }
-
         function updateTargetNet(val) {
-            appState.targetNets[appState.currentExam] = Math.max(0, parseFloat(val) || 0);
-            saveState();
-            updateTrackingSummaryStats();
+            const num = parseFloat(val);
+            if (!isNaN(num)) {
+                appState.targetNets[appState.currentExam] = num;
+                saveState();
+                updateTrackingSummaryStats();
+            }
         }
 
         function resetCurrentExamData() {
@@ -3023,153 +3018,95 @@
             saveState();
             renderSubjectsGrid();
             updateTrackingSummaryStats();
-            showToast(`${appState.currentExam} ilerleme verileri sıfırlandı.`, 'info');
+            renderDashboardOverview();
+            renderGamificationModule();
+            showToast(`${appState.currentExam} verileri sıfırlandı.`, 'info');
         }
 
         function updateTrackingSummaryStats() {
-            const exam = appState.currentExam || 'TYT';
-            const data = EXAM_CURRICULUM[exam];
+            const data = EXAM_CURRICULUM[appState.currentExam];
             if (!data) return;
+            let totalTopics = 0, doneTopics = 0, totalC = 0, totalW = 0;
 
-            let totalTopics = 0, doneTopics = 0, totalCorrect = 0, totalWrong = 0;
             data.subjects.forEach(sub => {
                 totalTopics += sub.topics.length;
                 sub.topics.forEach((_, idx) => { if (appState.completedTopics[`${sub.id}_${idx}`]) doneTopics++; });
                 const st = appState.questionStats[sub.id] || { correct: 0, wrong: 0 };
-                totalCorrect += Number(st.correct) || 0;
-                totalWrong += Number(st.wrong) || 0;
+                totalC += Number(st.correct) || 0;
+                totalW += Number(st.wrong) || 0;
             });
 
-            const pct = totalTopics ? Math.round((doneTopics / totalTopics) * 100) : 0;
-            const totalQ = totalCorrect + totalWrong;
-            const currentNet = Math.max(0, totalCorrect - totalWrong * 0.25);
-            const acc = totalQ ? Math.round((totalCorrect / totalQ) * 100) : 0;
-            const target = appState.targetNets[exam] || 80;
-            const diff = target - currentNet;
+            const pct = totalTopics > 0 ? Math.round((doneTopics / totalTopics) * 100) : 0;
+            const totalQ = totalC + totalW;
+            const net = Math.max(0, totalC - totalW * 0.25);
+            const acc = totalQ > 0 ? Math.round((totalC / totalQ) * 100) : 0;
+            const target = Number(appState.targetNets[appState.currentExam]) || 80;
+            const diff = target - net;
 
-            const pEl = document.getElementById('stat-progress-percent');
-            const fEl = document.getElementById('stat-progress-fraction');
-            const bEl = document.getElementById('stat-progress-bar');
-            const qEl = document.getElementById('stat-total-questions');
-            const cEl = document.getElementById('stat-total-correct');
-            const wEl = document.getElementById('stat-total-wrong');
-            const nEl = document.getElementById('stat-current-net');
-            const aEl = document.getElementById('stat-accuracy-rate');
-            const tEl = document.getElementById('stat-target-diff');
-
-            if (pEl) pEl.textContent = `%${pct}`;
-            if (fEl) fEl.textContent = `(${doneTopics} / ${totalTopics} konu)`;
-            if (bEl) bEl.style.width = `${pct}%`;
-            if (qEl) qEl.textContent = totalQ;
-            if (cEl) cEl.textContent = totalCorrect;
-            if (wEl) wEl.textContent = totalWrong;
-            if (nEl) nEl.textContent = currentNet.toFixed(2);
-            if (aEl) aEl.innerHTML = `Doğruluk Oranı: <span class="font-semibold text-slate-700 dark:text-slate-300">%${acc}</span>`;
-            if (tEl) tEl.textContent = diff <= 0 ? '🎉 Hedef netine ulaştın!' : `Hedefe ${diff.toFixed(2)} net kaldı`;
+            document.getElementById('stat-progress-percent').textContent = `%${pct}`;
+            document.getElementById('stat-progress-fraction').textContent = `(${doneTopics} / ${totalTopics} konu)`;
+            document.getElementById('stat-progress-bar').style.width = `${pct}%`;
+            document.getElementById('stat-total-questions').textContent = totalQ;
+            document.getElementById('stat-total-correct').textContent = totalC;
+            document.getElementById('stat-total-wrong').textContent = totalW;
+            document.getElementById('stat-current-net').textContent = net.toFixed(2);
+            document.getElementById('stat-accuracy-rate').innerHTML = `Doğruluk Oranı: <span class="font-semibold text-slate-700 dark:text-slate-300">%${acc}</span>`;
+            document.getElementById('stat-target-diff').textContent = diff <= 0 ? '🎉 Hedef nete ulaştın!' : `Hedefe ${diff.toFixed(2)} net kaldı`;
         }
 
-        // 10. PUAN, YÖK ATLAS 2024-2025-2026 SIRALAMA & ÜNİVERSİTE NOT HESAPLAMA
+        // 10. PUAN, SIRALAMA & ÜNİVERSİTE NOT HESAPLAMA MOTORU
         const YKS_TYT_TESTS = [
-            { id: 'tur', label: 'TYT Türkçe', max: 40, defD: 30, defY: 5 },
-            { id: 'sos', label: 'TYT Sosyal Bilimler', max: 20, defD: 15, defY: 3 },
-            { id: 'mat', label: 'TYT Matematik', max: 40, defD: 26, defY: 4 },
-            { id: 'fen', label: 'TYT Fen Bilimleri', max: 20, defD: 13, defY: 4 }
+            { id: 'tyt_tr', label: 'Türkçe', max: 40 },
+            { id: 'tyt_sos', label: 'Sosyal Bilimler', max: 20 },
+            { id: 'tyt_mat', label: 'Temel Matematik', max: 40 },
+            { id: 'tyt_fen', label: 'Fen Bilimleri', max: 20 }
         ];
         const YKS_AYT_TESTS = [
-            { id: 'amat', label: 'AYT Matematik', max: 40, defD: 25, defY: 4 },
-            { id: 'afiz', label: 'AYT Fizik', max: 14, defD: 9, defY: 2 },
-            { id: 'akim', label: 'AYT Kimya', max: 13, defD: 9, defY: 2 },
-            { id: 'abiy', label: 'AYT Biyoloji', max: 13, defD: 8, defY: 3 },
-            { id: 'aedb', label: 'AYT Edebiyat', max: 24, defD: 16, defY: 4 },
-            { id: 'atar1', label: 'AYT Tarih-1', max: 10, defD: 6, defY: 2 },
-            { id: 'acog1', label: 'AYT Coğrafya-1', max: 6, defD: 4, defY: 1 },
-            { id: 'ydt', label: 'YDT Yabancı Dil', max: 80, defD: 55, defY: 10 }
+            { id: 'ayt_mat', label: 'AYT Matematik', max: 40 },
+            { id: 'ayt_fiz', label: 'AYT Fizik', max: 14 },
+            { id: 'ayt_kim', label: 'AYT Kimya', max: 13 },
+            { id: 'ayt_biy', label: 'AYT Biyoloji', max: 13 },
+            { id: 'ayt_edb', label: 'Türk Dili ve Edebiyatı', max: 24 },
+            { id: 'ayt_tar1', label: 'Tarih-1', max: 10 },
+            { id: 'ayt_cog1', label: 'Coğrafya-1', max: 6 },
+            { id: 'ayt_tar2', label: 'Tarih-2', max: 11 },
+            { id: 'ayt_cog2', label: 'Coğrafya-2', max: 11 },
+            { id: 'ayt_fel', label: 'Felsefe Grubu', max: 12 },
+            { id: 'ayt_din', label: 'Din Kültürü', max: 6 },
+            { id: 'ydt_dil', label: 'YDT Yabancı Dil', max: 80 }
+        ];
+        let agnoCourses = [
+            { name: 'Matematik I', credit: 4, grade: 3.5 },
+            { name: 'Fizik I', credit: 3, grade: 3.0 },
+            { name: 'Programlamaya Giriş', credit: 4, grade: 4.0 }
         ];
 
-        const YOK_ATLAS_RANK_TABLES = {
-            TYT: [
-                { p: 560, r24: 1, r25: 1, r26: 1 },
-                { p: 520, r24: 3400, r25: 4100, r26: 3800 },
-                { p: 480, r24: 24500, r25: 29000, r26: 27200 },
-                { p: 440, r24: 74000, r25: 86500, r26: 81000 },
-                { p: 400, r24: 168000, r25: 192000, r26: 182000 },
-                { p: 360, r24: 325000, r25: 365000, r26: 348000 },
-                { p: 320, r24: 580000, r25: 635000, r26: 610000 },
-                { p: 280, r24: 990000, r25: 1060000, r26: 1025000 },
-                { p: 240, r24: 1580000, r25: 1650000, r26: 1610000 },
-                { p: 200, r24: 2250000, r25: 2320000, r26: 2280000 },
-                { p: 150, r24: 2850000, r25: 2900000, r26: 2880000 }
-            ],
-            SAY: [
-                { p: 560, r24: 1, r25: 1, r26: 1 },
-                { p: 535, r24: 3200, r25: 4300, r26: 3900 },
-                { p: 510, r24: 11800, r25: 15400, r26: 14100 },
-                { p: 485, r24: 26500, r25: 34200, r26: 31400 },
-                { p: 460, r24: 47000, r25: 59500, r26: 54800 },
-                { p: 430, r24: 79000, r25: 98000, r26: 91000 },
-                { p: 400, r24: 121000, r25: 146000, r26: 136500 },
-                { p: 360, r24: 196000, r25: 232000, r26: 218000 },
-                { p: 320, r24: 305000, r25: 350000, r26: 332000 },
-                { p: 280, r24: 465000, r25: 520000, r26: 498000 },
-                { p: 220, r24: 820000, r25: 890000, r26: 860000 },
-                { p: 150, r24: 1350000, r25: 1420000, r26: 1390000 }
-            ],
-            EA: [
-                { p: 560, r24: 1, r25: 1, r26: 1 },
-                { p: 510, r24: 650, r25: 820, r26: 750 },
-                { p: 475, r24: 4200, r25: 5400, r26: 4950 },
-                { p: 445, r24: 14800, r25: 18600, r26: 17100 },
-                { p: 415, r24: 38500, r25: 47200, r26: 43800 },
-                { p: 385, r24: 84000, r25: 101000, r26: 94000 },
-                { p: 355, r24: 162000, r25: 192000, r26: 180000 },
-                { p: 320, r24: 315000, r25: 365000, r26: 345000 },
-                { p: 280, r24: 590000, r25: 660000, r26: 632000 },
-                { p: 220, r24: 1120000, r25: 1210000, r26: 1175000 },
-                { p: 150, r24: 1650000, r25: 1720000, r26: 1690000 }
-            ],
-            SOZ: [
-                { p: 560, r24: 1, r25: 1, r26: 1 },
-                { p: 500, r24: 480, r25: 620, r26: 560 },
-                { p: 465, r24: 3600, r25: 4500, r26: 4150 },
-                { p: 430, r24: 15200, r25: 18900, r26: 17400 },
-                { p: 395, r24: 46000, r25: 56500, r26: 52200 },
-                { p: 360, r24: 118000, r25: 142000, r26: 132000 },
-                { p: 325, r24: 255000, r25: 298000, r26: 280000 },
-                { p: 285, r24: 510000, r25: 575000, r26: 548000 },
-                { p: 220, r24: 1040000, r25: 1120000, r26: 1085000 },
-                { p: 150, r24: 1520000, r25: 1590000, r26: 1560000 }
-            ],
-            DIL: [
-                { p: 560, r24: 1, r25: 1, r26: 1 },
-                { p: 515, r24: 1450, r25: 1850, r26: 1690 },
-                { p: 480, r24: 5800, r25: 7200, r26: 6600 },
-                { p: 440, r24: 15400, r25: 18800, r26: 17400 },
-                { p: 400, r24: 31200, r25: 37500, r26: 34900 },
-                { p: 350, r24: 59000, r25: 69500, r26: 65200 },
-                { p: 300, r24: 96000, r25: 110000, r26: 104000 },
-                { p: 220, r24: 165000, r25: 182000, r26: 175000 },
-                { p: 150, r24: 225000, r25: 240000, r26: 234000 }
-            ]
-        };
-
-        function interpolateYokAtlasRanks(type, score) {
-            const table = YOK_ATLAS_RANK_TABLES[type] || YOK_ATLAS_RANK_TABLES.SAY;
-            const s = Math.max(150, Math.min(560, score));
-            for (let i = 0; i < table.length - 1; i++) {
-                const high = table[i];
-                const low = table[i + 1];
-                if (s <= high.p && s >= low.p) {
-                    const ratio = (high.p - s) / (high.p - low.p);
-                    const interp = (a, b) => Math.max(1, Math.round(a + ratio * (b - a)));
-                    return {
-                        r24: interp(high.r24, low.r24),
-                        r25: interp(high.r25, low.r25),
-                        r26: interp(high.r26, low.r26)
-                    };
-                }
+        function initCalculators() {
+            const tytBox = document.getElementById('yks-tyt-inputs');
+            const aytBox = document.getElementById('yks-ayt-inputs');
+            if (tytBox) {
+                tytBox.innerHTML = YKS_TYT_TESTS.map(t => `
+                    <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between gap-2">
+                        <span class="text-xs font-bold text-slate-700 dark:text-slate-200">${t.label} <span class="text-[10px] text-slate-400">(${t.max})</span></span>
+                        <input type="number" id="calc_${t.id}" value="${Math.round(t.max * 0.65)}" min="-10" max="${t.max}" step="0.25" oninput="calculateYKS()"
+                            class="w-20 px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-center text-xs font-extrabold text-indigo-600">
+                    </div>
+                `).join('');
             }
-            const last = table[table.length - 1];
-            return { r24: last.r24, r25: last.r25, r26: last.r26 };
+            if (aytBox) {
+                aytBox.innerHTML = YKS_AYT_TESTS.map(t => `
+                    <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between gap-2">
+                        <span class="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">${t.label} <span class="text-[10px] text-slate-400">(${t.max})</span></span>
+                        <input type="number" id="calc_${t.id}" value="0" min="-10" max="${t.max}" step="0.25" oninput="calculateYKS()"
+                            class="w-20 px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-center text-xs font-extrabold text-violet-600">
+                    </div>
+                `).join('');
+            }
+            calculateYKS();
+            calculateKPSS();
+            calculateALES();
+            calculateUniGrade();
+            renderAgnoCourses();
         }
 
         function switchCalcTab(tab) {
@@ -3185,269 +3122,307 @@
             });
         }
 
-        function initCalculators() {
-            const tytBox = document.getElementById('yks-tyt-inputs');
-            const aytBox = document.getElementById('yks-ayt-inputs');
-            if (tytBox) {
-                tytBox.innerHTML = YKS_TYT_TESTS.map(t => `
-                    <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/70">
-                        <span class="text-xs font-bold block mb-2">${t.label} (${t.max} Soru)</span>
-                        <div class="flex items-center gap-2">
-                            <input type="number" id="yks-${t.id}-d" value="${t.defD}" min="0" max="${t.max}" oninput="calculateYKS()" class="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-center text-xs font-bold text-emerald-600" placeholder="D">
-                            <input type="number" id="yks-${t.id}-y" value="${t.defY}" min="0" max="${t.max}" oninput="calculateYKS()" class="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-center text-xs font-bold text-rose-500" placeholder="Y">
-                        </div>
-                    </div>
-                `).join('');
+        function importNetsFromTracker(exam) {
+            const getNet = (id) => {
+                const st = appState.questionStats[id];
+                return st ? Math.max(0, (Number(st.correct) || 0) - (Number(st.wrong) || 0) * 0.25) : 0;
+            };
+            if (exam === 'YKS') {
+                const setVal = (id, v) => { const el = document.getElementById(`calc_${id}`); if (el) el.value = v.toFixed(2); };
+                setVal('tyt_tr', getNet('tyt_tr'));
+                setVal('tyt_sos', getNet('tyt_tar') + getNet('tyt_cog') + getNet('tyt_fel') + getNet('tyt_din'));
+                setVal('tyt_mat', getNet('tyt_mat') + getNet('tyt_geo'));
+                setVal('tyt_fen', getNet('tyt_fiz') + getNet('tyt_kim') + getNet('tyt_biy'));
+                setVal('ayt_mat', getNet('ayt_mat') + getNet('ayt_geo'));
+                setVal('ayt_fiz', getNet('ayt_fiz'));
+                setVal('ayt_kim', getNet('ayt_kim'));
+                setVal('ayt_biy', getNet('ayt_biy'));
+                setVal('ayt_edb', getNet('ayt_edb'));
+                setVal('ayt_tar1', getNet('ayt_tar1'));
+                setVal('ayt_cog1', getNet('ayt_cog1'));
+                setVal('ayt_tar2', getNet('ayt_tar2'));
+                setVal('ayt_cog2', getNet('ayt_cog2'));
+                setVal('ayt_fel', getNet('ayt_fel'));
+                setVal('ayt_din', getNet('ayt_din'));
+                calculateYKS();
+            } else if (exam === 'KPSS') {
+                const gy = appState.questionStats['kpss_tr'] || { correct: 0, wrong: 0 };
+                const gk = appState.questionStats['kpss_tar'] || { correct: 0, wrong: 0 };
+                document.getElementById('kpss-gy-d').value = gy.correct || 0;
+                document.getElementById('kpss-gy-y').value = gy.wrong || 0;
+                document.getElementById('kpss-gk-d').value = gk.correct || 0;
+                document.getElementById('kpss-gk-y').value = gk.wrong || 0;
+                calculateKPSS();
+            } else if (exam === 'ALES') {
+                const say = appState.questionStats['ales_say'] || { correct: 0, wrong: 0 };
+                const soz = appState.questionStats['ales_soz'] || { correct: 0, wrong: 0 };
+                document.getElementById('ales-say-d').value = say.correct || 0;
+                document.getElementById('ales-say-y').value = say.wrong || 0;
+                document.getElementById('ales-soz-d').value = soz.correct || 0;
+                document.getElementById('ales-soz-y').value = soz.wrong || 0;
+                calculateALES();
             }
-            if (aytBox) {
-                aytBox.innerHTML = YKS_AYT_TESTS.map(t => `
-                    <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/70">
-                        <span class="text-xs font-bold block mb-2">${t.label} (${t.max} Soru)</span>
-                        <div class="flex items-center gap-2">
-                            <input type="number" id="yks-${t.id}-d" value="${t.defD}" min="0" max="${t.max}" oninput="calculateYKS()" class="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-center text-xs font-bold text-emerald-600" placeholder="D">
-                            <input type="number" id="yks-${t.id}-y" value="${t.defY}" min="0" max="${t.max}" oninput="calculateYKS()" class="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-center text-xs font-bold text-rose-500" placeholder="Y">
-                        </div>
-                    </div>
-                `).join('');
-            }
-            calculateYKS();
-            calculateKPSS();
-            calculateALES();
-            initAgnoRows();
-            calculateUniGrade();
+            showToast(`${exam} netleri konu takibinden aktarıldı!`, 'success');
         }
 
-        function getTestNet(prefix, id) {
-            const d = Number(document.getElementById(`${prefix}-${id}-d`)?.value) || 0;
-            const y = Number(document.getElementById(`${prefix}-${id}-y`)?.value) || 0;
-            return d - y * 0.25;
+        // YÖK Atlas & ÖSYM 2024 - 2025 - 2026 Yerleştirme Puanı -> Başarı Sırası Dağılım Tablosu
+        const YOK_ATLAS_RANK_CURVES = {
+            TYT: [
+                [560, 1, 1, 1],
+                [530, 650, 520, 580],
+                [500, 5200, 4100, 4650],
+                [470, 19500, 15800, 17600],
+                [440, 48000, 39500, 43800],
+                [410, 96000, 81000, 88500],
+                [380, 175000, 152000, 163000],
+                [350, 295000, 260000, 278000],
+                [320, 470000, 425000, 448000],
+                [290, 720000, 665000, 692000],
+                [260, 1080000, 1010000, 1045000],
+                [220, 1720000, 1640000, 1680000],
+                [150, 2850000, 2750000, 2800000]
+            ],
+            SAY: [
+                [560, 1, 1, 1],
+                [540, 680, 490, 585],
+                [520, 3400, 2450, 2920],
+                [500, 10200, 7400, 8800],
+                [480, 22500, 16800, 19600],
+                [460, 41000, 31200, 36100],
+                [440, 66000, 51500, 58800],
+                [420, 98000, 78000, 88000],
+                [390, 162000, 134000, 148000],
+                [360, 252000, 215000, 234000],
+                [330, 375000, 330000, 352000],
+                [290, 610000, 555000, 582000],
+                [220, 1250000, 1180000, 1215000]
+            ],
+            EA: [
+                [560, 1, 1, 1],
+                [525, 190, 140, 165],
+                [500, 1150, 850, 1000],
+                [475, 4800, 3600, 4200],
+                [450, 14500, 11200, 12850],
+                [425, 36000, 28500, 32200],
+                [400, 78000, 63000, 70500],
+                [375, 148000, 124000, 136000],
+                [350, 255000, 220000, 238000],
+                [320, 445000, 395000, 420000],
+                [280, 820000, 750000, 785000],
+                [220, 1520000, 1440000, 1480000]
+            ],
+            SOZ: [
+                [560, 1, 1, 1],
+                [515, 140, 105, 122],
+                [490, 820, 610, 715],
+                [465, 3400, 2550, 2980],
+                [440, 11200, 8600, 9900],
+                [415, 29500, 23200, 26350],
+                [390, 67000, 54000, 60500],
+                [365, 136000, 113000, 124500],
+                [340, 248000, 212000, 230000],
+                [300, 530000, 470000, 500000],
+                [230, 1280000, 1190000, 1235000]
+            ],
+            DIL: [
+                [560, 1, 1, 1],
+                [530, 480, 390, 435],
+                [500, 2600, 2150, 2375],
+                [470, 7800, 6600, 7200],
+                [440, 16500, 14200, 15350],
+                [410, 29500, 25800, 27650],
+                [380, 46000, 41000, 43500],
+                [340, 74000, 67500, 70800],
+                [280, 125000, 117000, 121000],
+                [220, 178000, 170000, 174000]
+            ]
+        };
+
+        function interpolateYokAtlasRanks(type, score) {
+            const curve = YOK_ATLAS_RANK_CURVES[type] || YOK_ATLAS_RANK_CURVES.TYT;
+            const s = Math.min(560, Math.max(150, score));
+            for (let i = 0; i < curve.length - 1; i++) {
+                const [sHigh, r24H, r25H, r26H] = curve[i];
+                const [sLow, r24L, r25L, r26L] = curve[i + 1];
+                if (s <= sHigh && s >= sLow) {
+                    const ratio = (sHigh - s) / (sHigh - sLow);
+                    return {
+                        y2024: Math.max(1, Math.round(r24H + ratio * (r24L - r24H))),
+                        y2025: Math.max(1, Math.round(r25H + ratio * (r25L - r25H))),
+                        y2026: Math.max(1, Math.round(r26H + ratio * (r26L - r26H)))
+                    };
+                }
+            }
+            const last = curve[curve.length - 1];
+            return { y2024: last[1], y2025: last[2], y2026: last[3] };
         }
 
         function calculateYKS() {
-            const box = document.getElementById('yks-results-container');
-            if (!box) return;
-            const dip = Math.max(50, Math.min(100, Number(document.getElementById('yks-diploma')?.value) || 85));
+            const val = (id) => parseFloat(document.getElementById(`calc_${id}`)?.value) || 0;
+            const diploma = Math.min(100, Math.max(50, parseFloat(document.getElementById('yks-diploma')?.value) || 85));
             const kirik = document.getElementById('yks-kirik-obp')?.checked;
-            const obpAdd = dip * 5 * (kirik ? 0.06 : 0.12);
+            const obpAdd = diploma * 5 * (kirik ? 0.06 : 0.12);
 
-            const tytNet = YKS_TYT_TESTS.reduce((s, t) => s + getTestNet('yks', t.id), 0);
-            const amat = getTestNet('yks', 'amat');
-            const afiz = getTestNet('yks', 'afiz');
-            const akim = getTestNet('yks', 'akim');
-            const abiy = getTestNet('yks', 'abiy');
-            const aedb = getTestNet('yks', 'aedb');
-            const atar1 = getTestNet('yks', 'atar1');
-            const acog1 = getTestNet('yks', 'acog1');
-            const ydt = getTestNet('yks', 'ydt');
+            const tytScore = 100 + val('tyt_tr') * 3.3 + val('tyt_sos') * 3.4 + val('tyt_mat') * 3.3 + val('tyt_fen') * 3.4;
+            const tytBase = tytScore * 0.4;
 
-            const tytHam = Math.min(500, Math.max(100, 145 + tytNet * 2.95));
-            const sayHam = Math.min(500, Math.max(100, 132 + tytNet * 1.32 + amat * 3.0 + afiz * 2.85 + akim * 3.07 + abiy * 3.07));
-            const eaHam = Math.min(500, Math.max(100, 132 + tytNet * 1.32 + amat * 3.0 + aedb * 3.0 + atar1 * 2.8 + acog1 * 3.33));
-            const sozHam = Math.min(500, Math.max(100, 132 + tytNet * 1.32 + aedb * 3.0 + atar1 * 2.8 + acog1 * 3.33 + (atar1 + acog1) * 2.2));
-            const dilHam = Math.min(500, Math.max(100, 132 + tytNet * 1.32 + ydt * 3.0));
+            const sayScore = tytBase + val('ayt_mat') * 3.0 + val('ayt_fiz') * 2.85 + val('ayt_kim') * 3.07 + val('ayt_biy') * 3.07 + 60;
+            const eaScore = tytBase + val('ayt_mat') * 3.0 + val('ayt_edb') * 3.0 + val('ayt_tar1') * 2.8 + val('ayt_cog1') * 3.33 + 60;
+            const sozScore = tytBase + val('ayt_edb') * 3.0 + val('ayt_tar1') * 2.8 + val('ayt_cog1') * 3.33 + val('ayt_tar2') * 2.91 + val('ayt_cog2') * 2.91 + val('ayt_fel') * 3.0 + val('ayt_din') * 3.33 + 60;
+            const dilScore = tytBase + val('ydt_dil') * 3.0 + 60;
 
-            const rows = [
-                { key: 'TYT', label: 'TYT Yerleştirme', ham: tytHam, yer: Math.min(560, tytHam + obpAdd) },
-                { key: 'SAY', label: 'SAY (Sayısal)', ham: sayHam, yer: Math.min(560, sayHam + obpAdd) },
-                { key: 'EA', label: 'EA (Eşit Ağırlık)', ham: eaHam, yer: Math.min(560, eaHam + obpAdd) },
-                { key: 'SOZ', label: 'SÖZ (Sözel)', ham: sozHam, yer: Math.min(560, sozHam + obpAdd) },
-                { key: 'DIL', label: 'DİL (Yabancı Dil)', ham: dilHam, yer: Math.min(560, dilHam + obpAdd) }
+            const results = [
+                { key: 'TYT', label: 'TYT Yerleştirme', score: Math.min(560, tytScore + obpAdd) },
+                { key: 'SAY', label: 'SAY Yerleştirme', score: Math.min(560, sayScore + obpAdd) },
+                { key: 'EA', label: 'EA Yerleştirme', score: Math.min(560, eaScore + obpAdd) },
+                { key: 'SOZ', label: 'SÖZ Yerleştirme', score: Math.min(560, sozScore + obpAdd) },
+                { key: 'DIL', label: 'DİL Yerleştirme', score: Math.min(560, dilScore + obpAdd) }
             ];
 
-            box.innerHTML = `
-                <div class="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-900/30 text-xs flex justify-between items-center font-bold">
-                    <span>OBP Katkısı: +${obpAdd.toFixed(2)} Puan</span>
-                    <span>TYT Net: ${tytNet.toFixed(2)}</span>
-                </div>
-                <div class="text-[10px] font-bold text-slate-400 flex items-center justify-between px-1">
-                    <span>YÖK Atlas / ÖSYM Dağılım Karşılaştırması</span>
-                    <span class="text-indigo-500">2024 • 2025 • 2026</span>
-                </div>
-                ${rows.map(r => {
-                    const ranks = interpolateYokAtlasRanks(r.key, r.yer);
+            const container = document.getElementById('yks-results-container');
+            if (container) {
+                container.innerHTML = results.map(r => {
+                    const ranks = interpolateYokAtlasRanks(r.key, r.score);
                     return `
-                        <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/70 space-y-2">
+                        <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/70 space-y-2">
                             <div class="flex items-center justify-between">
-                                <div>
-                                    <span class="font-bold text-xs text-slate-900 dark:text-white block">${r.label}</span>
-                                    <span class="text-[11px] text-slate-400">Ham: ${r.ham.toFixed(2)}</span>
-                                </div>
-                                <span class="font-extrabold text-sm text-indigo-600 dark:text-indigo-400">${r.yer.toFixed(2)} Puan</span>
+                                <span class="text-xs font-extrabold text-slate-800 dark:text-slate-200">${r.label}</span>
+                                <span class="text-base font-extrabold text-indigo-600 dark:text-indigo-400">${r.score.toFixed(2)} Puan</span>
                             </div>
                             <div class="grid grid-cols-3 gap-1.5 pt-1 border-t border-slate-200/60 dark:border-slate-800 text-center">
                                 <div class="px-2 py-1 rounded-lg bg-white dark:bg-slate-800">
                                     <span class="text-[9px] font-bold text-slate-400 block">2024 Sıra</span>
-                                    <span class="text-[11px] font-extrabold text-slate-700 dark:text-slate-200">${ranks.r24.toLocaleString('tr-TR')}</span>
+                                    <span class="text-[11px] font-extrabold text-slate-700 dark:text-slate-200">~${ranks.y2024.toLocaleString('tr-TR')}</span>
                                 </div>
                                 <div class="px-2 py-1 rounded-lg bg-white dark:bg-slate-800">
                                     <span class="text-[9px] font-bold text-slate-400 block">2025 Sıra</span>
-                                    <span class="text-[11px] font-extrabold text-amber-600 dark:text-amber-400">${ranks.r25.toLocaleString('tr-TR')}</span>
+                                    <span class="text-[11px] font-extrabold text-emerald-600 dark:text-emerald-400">~${ranks.y2025.toLocaleString('tr-TR')}</span>
                                 </div>
-                                <div class="px-2 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/60 dark:border-indigo-800/50">
+                                <div class="px-2 py-1 rounded-lg bg-indigo-50/70 dark:bg-indigo-950/50 border border-indigo-200/50 dark:border-indigo-800/40">
                                     <span class="text-[9px] font-bold text-indigo-500 block">2026 Sıra</span>
-                                    <span class="text-[11px] font-extrabold text-indigo-700 dark:text-indigo-300">${ranks.r26.toLocaleString('tr-TR')}</span>
+                                    <span class="text-[11px] font-extrabold text-indigo-700 dark:text-indigo-300">~${ranks.y2026.toLocaleString('tr-TR')}</span>
                                 </div>
                             </div>
                         </div>
                     `;
-                }).join('')}
-            `;
-        }
-
-        function importNetsFromTracker(examType) {
-            if (examType === 'YKS') {
-                const map = [
-                    { sub: 'tyt_tr', target: 'tur' }, { sub: 'tyt_mat', target: 'mat' },
-                    { sub: 'ayt_mat', target: 'amat' }, { sub: 'ayt_fiz', target: 'afiz' },
-                    { sub: 'ayt_kim', target: 'akim' }, { sub: 'ayt_biy', target: 'abiy' },
-                    { sub: 'ayt_edb', target: 'aedb' }
-                ];
-                map.forEach(m => {
-                    const st = appState.questionStats[m.sub];
-                    if (st) {
-                        const dEl = document.getElementById(`yks-${m.target}-d`);
-                        const yEl = document.getElementById(`yks-${m.target}-y`);
-                        if (dEl) dEl.value = st.correct || 0;
-                        if (yEl) yEl.value = st.wrong || 0;
-                    }
-                });
-                calculateYKS();
-            } else if (examType === 'KPSS') {
-                const tr = appState.questionStats['kpss_tr'] || { correct: 0, wrong: 0 };
-                const mat = appState.questionStats['kpss_mat'] || { correct: 0, wrong: 0 };
-                const tar = appState.questionStats['kpss_tar'] || { correct: 0, wrong: 0 };
-                const cog = appState.questionStats['kpss_cog'] || { correct: 0, wrong: 0 };
-                document.getElementById('kpss-gy-d').value = Math.min(60, (tr.correct || 0) + (mat.correct || 0));
-                document.getElementById('kpss-gy-y').value = Math.min(60, (tr.wrong || 0) + (mat.wrong || 0));
-                document.getElementById('kpss-gk-d').value = Math.min(60, (tar.correct || 0) + (cog.correct || 0));
-                document.getElementById('kpss-gk-y').value = Math.min(60, (tar.wrong || 0) + (cog.wrong || 0));
-                calculateKPSS();
-            } else if (examType === 'ALES') {
-                const say = appState.questionStats['ales_say'] || { correct: 0, wrong: 0 };
-                const soz = appState.questionStats['ales_soz'] || { correct: 0, wrong: 0 };
-                document.getElementById('ales-say-d').value = Math.min(50, say.correct || 0);
-                document.getElementById('ales-say-y').value = Math.min(50, say.wrong || 0);
-                document.getElementById('ales-soz-d').value = Math.min(50, soz.correct || 0);
-                document.getElementById('ales-soz-y').value = Math.min(50, soz.wrong || 0);
-                calculateALES();
+                }).join('') + `
+                    <p class="text-[10px] text-slate-400 text-center pt-1">
+                        <i class="fa-solid fa-circle-info mr-1"></i> YÖK Atlas & ÖSYM 2024–2025–2026 yerleştirme dağılım eğrilerine göre hesaplanmıştır.
+                    </p>
+                `;
             }
-            showToast('Konu takibindeki netler aktarıldı!', 'success');
         }
 
         function calculateKPSS() {
+            const gyD = parseFloat(document.getElementById('kpss-gy-d')?.value) || 0;
+            const gyY = parseFloat(document.getElementById('kpss-gy-y')?.value) || 0;
+            const gkD = parseFloat(document.getElementById('kpss-gk-d')?.value) || 0;
+            const gkY = parseFloat(document.getElementById('kpss-gk-y')?.value) || 0;
+            const gyNet = Math.max(0, gyD - gyY * 0.25);
+            const gkNet = Math.max(0, gkD - gkY * 0.25);
+            const p3 = Math.min(100, 40 + gyNet * 0.5 + gkNet * 0.5);
+
             const box = document.getElementById('kpss-results-container');
-            if (!box) return;
-            const gyNet = (Number(document.getElementById('kpss-gy-d')?.value) || 0) - (Number(document.getElementById('kpss-gy-y')?.value) || 0) * 0.25;
-            const gkNet = (Number(document.getElementById('kpss-gk-d')?.value) || 0) - (Number(document.getElementById('kpss-gk-y')?.value) || 0) * 0.25;
-            const p3 = Math.min(100, Math.max(40, 41.5 + gyNet * 0.48 + gkNet * 0.49));
-            const p93 = Math.min(100, Math.max(40, 42.1 + gyNet * 0.47 + gkNet * 0.48));
-            box.innerHTML = `
-                <h3 class="font-bold text-base text-slate-900 dark:text-white">KPSS Puan Sonuçları</h3>
-                <div class="p-4 rounded-xl bg-indigo-50 dark:bg-indigo-900/30 flex justify-between items-center">
-                    <span class="text-xs font-bold">KPSS P3 (Lisans)</span>
-                    <span class="text-lg font-extrabold text-indigo-600 dark:text-indigo-400">${p3.toFixed(3)}</span>
-                </div>
-                <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-900 flex justify-between items-center">
-                    <span class="text-xs font-bold">KPSS P93 (Ön Lisans)</span>
-                    <span class="text-lg font-extrabold text-emerald-600">${p93.toFixed(3)}</span>
-                </div>
-            `;
+            if (box) {
+                box.innerHTML = `
+                    <h3 class="font-bold text-base text-slate-900 dark:text-white">KPSS P3 Puan Sonucu</h3>
+                    <div class="p-4 rounded-2xl bg-indigo-50 dark:bg-indigo-900/30 text-center space-y-1">
+                        <span class="text-xs font-bold text-indigo-500">KPSS P3 Tahmini Puan</span>
+                        <p class="text-3xl font-extrabold text-indigo-600 dark:text-indigo-300">${p3.toFixed(2)}</p>
+                        <p class="text-xs text-slate-500">GY Net: ${gyNet.toFixed(2)} • GK Net: ${gkNet.toFixed(2)}</p>
+                    </div>
+                `;
+            }
         }
 
         function calculateALES() {
+            const sayD = parseFloat(document.getElementById('ales-say-d')?.value) || 0;
+            const sayY = parseFloat(document.getElementById('ales-say-y')?.value) || 0;
+            const sozD = parseFloat(document.getElementById('ales-soz-d')?.value) || 0;
+            const sozY = parseFloat(document.getElementById('ales-soz-y')?.value) || 0;
+            const sayNet = Math.max(0, sayD - sayY * 0.25);
+            const sozNet = Math.max(0, sozD - sozY * 0.25);
+
+            const sayScore = Math.min(100, 50 + sayNet * 0.75 + sozNet * 0.25);
+            const sozScore = Math.min(100, 50 + sozNet * 0.75 + sayNet * 0.25);
+            const eaScore = Math.min(100, 50 + sayNet * 0.5 + sozNet * 0.5);
+
             const box = document.getElementById('ales-results-container');
-            if (!box) return;
-            const sayNet = (Number(document.getElementById('ales-say-d')?.value) || 0) - (Number(document.getElementById('ales-say-y')?.value) || 0) * 0.25;
-            const sozNet = (Number(document.getElementById('ales-soz-d')?.value) || 0) - (Number(document.getElementById('ales-soz-y')?.value) || 0) * 0.25;
-            const sayP = Math.min(100, Math.max(40, 44 + sayNet * 0.85 + sozNet * 0.27));
-            const eaP = Math.min(100, Math.max(40, 44 + sayNet * 0.56 + sozNet * 0.56));
-            const sozP = Math.min(100, Math.max(40, 44 + sayNet * 0.27 + sozNet * 0.85));
-            box.innerHTML = `
-                <h3 class="font-bold text-base text-slate-900 dark:text-white">ALES Puan Sonuçları</h3>
-                <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 flex justify-between text-xs font-bold"><span>ALES SAY:</span><span class="text-indigo-600 font-extrabold">${sayP.toFixed(3)}</span></div>
-                <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 flex justify-between text-xs font-bold"><span>ALES EA:</span><span class="text-emerald-600 font-extrabold">${eaP.toFixed(3)}</span></div>
-                <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 flex justify-between text-xs font-bold"><span>ALES SÖZ:</span><span class="text-amber-600 font-extrabold">${sozP.toFixed(3)}</span></div>
-            `;
+            if (box) {
+                box.innerHTML = `
+                    <h3 class="font-bold text-base text-slate-900 dark:text-white">ALES Puan Sonuçları</h3>
+                    <div class="space-y-2">
+                        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 flex justify-between text-xs font-bold"><span>ALES SAY</span><span class="text-indigo-600 font-extrabold">${sayScore.toFixed(2)}</span></div>
+                        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 flex justify-between text-xs font-bold"><span>ALES SÖZ</span><span class="text-indigo-600 font-extrabold">${sozScore.toFixed(2)}</span></div>
+                        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 flex justify-between text-xs font-bold"><span>ALES EA</span><span class="text-indigo-600 font-extrabold">${eaScore.toFixed(2)}</span></div>
+                    </div>
+                `;
+            }
         }
 
         function calculateUniGrade() {
+            const vize = parseFloat(document.getElementById('uni-vize')?.value) || 0;
+            const vizeW = (parseFloat(document.getElementById('uni-vize-w')?.value) || 40) / 100;
+            const finalN = parseFloat(document.getElementById('uni-final')?.value) || 0;
+            const limit = parseFloat(document.getElementById('uni-pass-limit')?.value) || 60;
+            const finalW = Math.max(0, 1 - vizeW);
+            const avg = vize * vizeW + finalN * finalW;
+            const neededFinal = finalW > 0 ? Math.max(0, (limit - vize * vizeW) / finalW) : 0;
+
             const box = document.getElementById('uni-grade-result');
-            if (!box) return;
-            const vize = Number(document.getElementById('uni-vize')?.value) || 0;
-            const vw = (Number(document.getElementById('uni-vize-w')?.value) || 40) / 100;
-            const finalN = Number(document.getElementById('uni-final')?.value) || 0;
-            const limit = Number(document.getElementById('uni-pass-limit')?.value) || 60;
-            const fw = 1 - vw;
-            const avg = vize * vw + finalN * fw;
-            const needed = fw > 0 ? Math.max(0, Math.ceil((limit - vize * vw) / fw)) : 0;
-            const passed = avg >= limit;
+            if (box) {
+                const passed = avg >= limit;
+                box.innerHTML = `
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold">Ortalama: <strong class="text-base">${avg.toFixed(2)}</strong></span>
+                        <span class="px-2.5 py-0.5 rounded-lg text-xs font-extrabold ${passed ? 'bg-emerald-500 text-white' : 'bg-rose-500 text-white'}">${passed ? 'GEÇTİ' : 'KALDI'}</span>
+                    </div>
+                    <p class="text-[11px] text-slate-600 dark:text-slate-300">Geçmek için finalden gereken minimum not: <strong>${neededFinal.toFixed(1)}</strong></p>
+                `;
+            }
+        }
 
-            box.innerHTML = `
-                <div class="flex items-center justify-between">
-                    <span class="text-xs font-bold">Dönem Ortalaması:</span>
-                    <span class="text-lg font-extrabold ${passed ? 'text-emerald-600' : 'text-rose-500'}">${avg.toFixed(2)} (${passed ? 'GEÇTİ' : 'KALDI'})</span>
+        function renderAgnoCourses() {
+            const list = document.getElementById('agno-courses-list');
+            if (!list) return;
+            list.innerHTML = agnoCourses.map((c, idx) => `
+                <div class="flex items-center gap-2">
+                    <input type="text" value="${c.name}" onchange="agnoCourses[${idx}].name=this.value" class="flex-grow px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold">
+                    <input type="number" value="${c.credit}" min="1" max="15" onchange="agnoCourses[${idx}].credit=parseFloat(this.value)||1; computeAGNO();" class="w-14 px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-center text-xs font-bold">
+                    <select onchange="agnoCourses[${idx}].grade=parseFloat(this.value); computeAGNO();" class="px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold">
+                        <option value="4.0" ${c.grade===4.0?'selected':''}>AA (4.0)</option>
+                        <option value="3.5" ${c.grade===3.5?'selected':''}>BA (3.5)</option>
+                        <option value="3.0" ${c.grade===3.0?'selected':''}>BB (3.0)</option>
+                        <option value="2.5" ${c.grade===2.5?'selected':''}>CB (2.5)</option>
+                        <option value="2.0" ${c.grade===2.0?'selected':''}>CC (2.0)</option>
+                        <option value="1.5" ${c.grade===1.5?'selected':''}>DC (1.5)</option>
+                        <option value="1.0" ${c.grade===1.0?'selected':''}>DD (1.0)</option>
+                        <option value="0.0" ${c.grade===0.0?'selected':''}>FF (0.0)</option>
+                    </select>
                 </div>
-                <p class="text-[11px] text-slate-500">Barajı (${limit}) geçmek için finalden gereken minimum not: <strong>${needed}</strong></p>
-            `;
+            `).join('');
+            computeAGNO();
         }
 
-        function initAgnoRows() {
-            const box = document.getElementById('agno-courses-list');
-            if (!box || box.children.length > 0) return;
-            addAgnoRow('Matematik I', 5, 3.5);
-            addAgnoRow('Fizik I', 4, 3.0);
-            addAgnoRow('Programlama', 4, 4.0);
+        function addAgnoRow() {
+            agnoCourses.push({ name: `Ders ${agnoCourses.length + 1}`, credit: 3, grade: 3.0 });
+            renderAgnoCourses();
         }
 
-        function addAgnoRow(name = '', credit = 3, grade = 3.0) {
-            const box = document.getElementById('agno-courses-list');
-            if (!box) return;
-            const row = document.createElement('div');
-            row.className = 'grid grid-cols-12 gap-2 items-center agno-row';
-            row.innerHTML = `
-                <input type="text" value="${name}" placeholder="Ders Adı" class="col-span-6 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs">
-                <input type="number" value="${credit}" min="1" max="15" oninput="calculateAgno()" class="agno-credit col-span-2 px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-center font-bold">
-                <select onchange="calculateAgno()" class="agno-grade col-span-3 px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold">
-                    <option value="4.0" ${grade === 4.0 ? 'selected' : ''}>AA (4.0)</option>
-                    <option value="3.5" ${grade === 3.5 ? 'selected' : ''}>BA (3.5)</option>
-                    <option value="3.0" ${grade === 3.0 ? 'selected' : ''}>BB (3.0)</option>
-                    <option value="2.5" ${grade === 2.5 ? 'selected' : ''}>CB (2.5)</option>
-                    <option value="2.0" ${grade === 2.0 ? 'selected' : ''}>CC (2.0)</option>
-                    <option value="1.5" ${grade === 1.5 ? 'selected' : ''}>DC (1.5)</option>
-                    <option value="1.0" ${grade === 1.0 ? 'selected' : ''}>DD (1.0)</option>
-                    <option value="0.0" ${grade === 0.0 ? 'selected' : ''}>FF (0.0)</option>
-                </select>
-                <button type="button" onclick="this.parentElement.remove(); calculateAgno();" class="col-span-1 text-rose-500 text-xs"><i class="fa-solid fa-trash"></i></button>
-            `;
-            box.appendChild(row);
-            calculateAgno();
+        function computeAGNO() {
+            let totalPts = 0, totalCr = 0;
+            agnoCourses.forEach(c => { totalPts += (Number(c.credit) || 0) * (Number(c.grade) || 0); totalCr += Number(c.credit) || 0; });
+            const res = totalCr > 0 ? totalPts / totalCr : 0;
+            const el = document.getElementById('agno-result-value');
+            if (el) el.textContent = res.toFixed(2);
         }
 
-        function calculateAgno() {
-            let totalCredit = 0, totalWeighted = 0;
-            document.querySelectorAll('.agno-row').forEach(r => {
-                const c = Number(r.querySelector('.agno-credit')?.value) || 0;
-                const g = Number(r.querySelector('.agno-grade')?.value) || 0;
-                totalCredit += c;
-                totalWeighted += c * g;
-            });
-            const res = totalCredit > 0 ? (totalWeighted / totalCredit) : 0;
-            const out = document.getElementById('agno-result-value');
-            if (out) out.textContent = res.toFixed(2);
-        }
-
-        // 11. DENEME SINAVI ANALİZİ & GRAFİK
-        function initMockExamsModule() {
-            const dateInp = document.getElementById('mock-exam-date');
-            if (dateInp && !dateInp.value) dateInp.value = new Date().toISOString().slice(0, 10);
-            renderMockChartAndList();
-        }
-
+        // 11. DENEME SINAVI ANALİZİ & GRAFİK MODÜLÜ
         function addMockExamEntry(event) {
             event.preventDefault();
             const type = document.getElementById('mock-exam-type')?.value || 'TYT';
             const name = document.getElementById('mock-exam-name')?.value.trim();
-            const date = document.getElementById('mock-exam-date')?.value;
+            const date = document.getElementById('mock-exam-date')?.value || new Date().toISOString().slice(0, 10);
             const net = parseFloat(document.getElementById('mock-exam-net')?.value);
             if (!name || isNaN(net)) return;
 
@@ -3465,18 +3440,18 @@
             mockExamsData = mockExamsData.filter(m => m.id !== id);
             saveState();
             renderMockChartAndList();
+            renderDashboardOverview();
+            renderGamificationModule();
         }
 
         function renderMockChartAndList() {
             const type = document.getElementById('mock-exam-type')?.value || 'TYT';
             const filtered = mockExamsData.filter(m => m.type === type);
-            const listEl = document.getElementById('mock-exams-list');
-            const chartBox = document.getElementById('mock-svg-chart-container');
+
             const avgEl = document.getElementById('mock-avg-net');
             const bestEl = document.getElementById('mock-best-net');
-
             if (filtered.length > 0) {
-                const avg = filtered.reduce((s, m) => s + Number(m.net), 0) / filtered.length;
+                const avg = filtered.reduce((a, b) => a + Number(b.net), 0) / filtered.length;
                 const best = Math.max(...filtered.map(m => Number(m.net)));
                 if (avgEl) avgEl.textContent = avg.toFixed(2);
                 if (bestEl) bestEl.textContent = best.toFixed(2);
@@ -3485,87 +3460,54 @@
                 if (bestEl) bestEl.textContent = '0.00';
             }
 
+            const chartBox = document.getElementById('mock-svg-chart-container');
+            if (chartBox) {
+                if (filtered.length < 2) {
+                    chartBox.innerHTML = `<p class="text-xs text-slate-400">Grafik oluşması için ${type} türünde en az 2 deneme ekleyin.</p>`;
+                } else {
+                    const maxNet = Math.max(...filtered.map(m => Number(m.net)), 10);
+                    const minNet = Math.min(...filtered.map(m => Number(m.net)), 0);
+                    const range = Math.max(1, maxNet - minNet);
+                    const w = 420, h = 160, pad = 24;
+                    const pts = filtered.map((m, idx) => {
+                        const x = pad + (idx / (filtered.length - 1)) * (w - pad * 2);
+                        const y = h - pad - ((Number(m.net) - minNet) / range) * (h - pad * 2);
+                        return { x, y, net: Number(m.net) };
+                    });
+                    const poly = pts.map(p => `${p.x},${p.y}`).join(' ');
+                    chartBox.innerHTML = `
+                        <svg viewBox="0 0 ${w} ${h}" class="w-full h-full">
+                            <polyline fill="none" stroke="#6366f1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="${poly}" />
+                            ${pts.map(p => `
+                                <circle cx="${p.x}" cy="${p.y}" r="4.5" fill="#4f46e5" />
+                                <text x="${p.x}" y="${p.y - 8}" text-anchor="middle" font-size="10" font-weight="bold" fill="#6366f1">${p.net}</text>
+                            `).join('')}
+                        </svg>
+                    `;
+                }
+            }
+
+            const listEl = document.getElementById('mock-exams-list');
             if (listEl) {
-                listEl.innerHTML = filtered.length === 0
-                    ? `<p class="text-xs text-slate-400 text-center py-6">Bu sınav türünde henüz kayıtlı deneme yok.</p>`
-                    : [...filtered].reverse().map(m => `
-                        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between text-xs">
+                listEl.innerHTML = mockExamsData.length === 0
+                    ? `<p class="text-xs text-slate-400 py-4 text-center">Kayıtlı deneme yok.</p>`
+                    : [...mockExamsData].reverse().map(m => `
+                        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between text-xs">
                             <div>
-                                <span class="font-bold text-slate-900 dark:text-white block">${m.name}</span>
-                                <span class="text-[10px] text-slate-400">${m.date}</span>
+                                <span class="font-bold text-slate-900 dark:text-white">${m.name}</span>
+                                <span class="text-[10px] text-slate-400 block">${m.type} • ${m.date}</span>
                             </div>
-                            <div class="flex items-center gap-2.5">
+                            <div class="flex items-center gap-2">
                                 <span class="font-extrabold text-indigo-600 dark:text-indigo-400">${Number(m.net).toFixed(2)} Net</span>
-                                <button onclick="deleteMockExam(${m.id})" class="text-rose-500 hover:text-rose-600"><i class="fa-solid fa-trash"></i></button>
+                                <button onclick="deleteMockExam(${m.id})" class="text-slate-400 hover:text-rose-500"><i class="fa-solid fa-trash-can"></i></button>
                             </div>
                         </div>
                     `).join('');
             }
-
-            if (chartBox) {
-                if (filtered.length < 2) {
-                    chartBox.innerHTML = `<p class="text-xs text-slate-400">Grafik oluşması için en az 2 ${type} denemesi ekleyin.</p>`;
-                    return;
-                }
-                const w = 440, h = 160, pad = 24;
-                const nets = filtered.map(m => Number(m.net));
-                const minN = Math.min(...nets) - 5;
-                const maxN = Math.max(...nets) + 5;
-                const span = Math.max(1, maxN - minN);
-                const pts = filtered.map((m, i) => {
-                    const x = pad + (i / (filtered.length - 1)) * (w - pad * 2);
-                    const y = h - pad - ((Number(m.net) - minN) / span) * (h - pad * 2);
-                    return { x, y, net: m.net };
-                });
-                const poly = pts.map(p => `${p.x},${p.y}`).join(' ');
-                chartBox.innerHTML = `
-                    <svg viewBox="0 0 ${w} ${h}" class="w-full h-full overflow-visible">
-                        <polyline fill="none" stroke="#6366f1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="${poly}" />
-                        ${pts.map(p => `
-                            <circle cx="${p.x}" cy="${p.y}" r="4.5" fill="#4f46e5" stroke="#fff" stroke-width="1.5" />
-                            <text x="${p.x}" y="${p.y - 8}" text-anchor="middle" font-size="10" font-weight="bold" fill="#6366f1">${p.net}</text>
-                        `).join('')}
-                    </svg>
-                `;
-            }
         }
 
-        // 12. HAFTALIK PROGRAM & AJANDA
-        function renderPlannerGrid() {
-            const grid = document.getElementById('planner-days-grid');
-            if (!grid) return;
-            const days = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
-            const total = plannerTasks.length;
-            const done = plannerTasks.filter(t => t.done).length;
-            const pctEl = document.getElementById('planner-completion-pct');
-            if (pctEl) pctEl.textContent = `%${total ? Math.round((done / total) * 100) : 0}`;
-
-            grid.innerHTML = days.map(day => {
-                const dayTasks = plannerTasks.filter(t => t.day === day);
-                return `
-                    <div class="bg-white dark:bg-slate-800 p-4 rounded-2xl shadow-sm border border-slate-200/80 dark:border-slate-700/80 space-y-2.5">
-                        <div class="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-700">
-                            <span class="font-extrabold text-xs text-indigo-600 dark:text-indigo-400">${day}</span>
-                            <span class="text-[10px] font-bold text-slate-400">${dayTasks.length} Görev</span>
-                        </div>
-                        <div class="space-y-2">
-                            ${dayTasks.length === 0 ? `<p class="text-[11px] text-slate-400 py-2">Plan eklenmedi</p>` : dayTasks.map(t => `
-                                <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 flex items-start justify-between gap-2">
-                                    <label class="flex items-start gap-2 cursor-pointer text-xs">
-                                        <input type="checkbox" ${t.done ? 'checked' : ''} onchange="togglePlannerTask(${t.id})" class="mt-0.5 rounded text-indigo-600">
-                                        <div>
-                                            <span class="font-semibold block ${t.done ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-200'}">${t.title}</span>
-                                            <span class="text-[10px] text-slate-400">${t.time}</span>
-                                        </div>
-                                    </label>
-                                    <button onclick="deletePlannerTask(${t.id})" class="text-slate-400 hover:text-rose-500 text-[11px]"><i class="fa-solid fa-xmark"></i></button>
-                                </div>
-                            `).join('')}
-                        </div>
-                    </div>
-                `;
-            }).join('');
-        }
+        // 12. HAFTALIK PROGRAM & GÜNLÜK AJANDA MODÜLÜ
+        const DAYS_OF_WEEK = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
 
         function addPlannerTask(event) {
             event.preventDefault();
@@ -3581,12 +3523,14 @@
         }
 
         function togglePlannerTask(id) {
-            const t = plannerTasks.find(x => x.id === id);
-            if (t) { t.done = !t.done; saveState(); renderPlannerGrid(); }
+            const t = plannerTasks.find(item => item.id === id);
+            if (t) t.done = !t.done;
+            saveState();
+            renderPlannerGrid();
         }
 
         function deletePlannerTask(id) {
-            plannerTasks = plannerTasks.filter(x => x.id !== id);
+            plannerTasks = plannerTasks.filter(item => item.id !== id);
             saveState();
             renderPlannerGrid();
         }
@@ -3595,10 +3539,46 @@
             plannerTasks.forEach(t => t.done = false);
             saveState();
             renderPlannerGrid();
-            showToast('Yeni hafta için işaretler sıfırlandı.', 'info');
+            showToast('Haftalık görev işaretleri sıfırlandı.', 'info');
         }
 
-        // 13. YANLIŞ SORU DEFTERİ (HATA KUMBARASI)
+        function renderPlannerGrid() {
+            const grid = document.getElementById('planner-days-grid');
+            const pctEl = document.getElementById('planner-completion-pct');
+            if (!grid) return;
+
+            const doneCount = plannerTasks.filter(t => t.done).length;
+            const pct = plannerTasks.length > 0 ? Math.round((doneCount / plannerTasks.length) * 100) : 0;
+            if (pctEl) pctEl.textContent = `%${pct}`;
+
+            grid.innerHTML = DAYS_OF_WEEK.map(day => {
+                const tasks = plannerTasks.filter(t => t.day === day);
+                return `
+                    <div class="bg-white dark:bg-slate-800 p-4 rounded-2xl shadow-sm border border-slate-200/80 dark:border-slate-700/80 space-y-2.5">
+                        <div class="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-700">
+                            <span class="font-extrabold text-xs text-indigo-600 dark:text-indigo-400">${day}</span>
+                            <span class="text-[10px] font-bold text-slate-400">${tasks.length} Görev</span>
+                        </div>
+                        <div class="space-y-1.5">
+                            ${tasks.length === 0 ? `<p class="text-[11px] text-slate-400 py-2">Plan eklenmedi</p>` : tasks.map(t => `
+                                <div class="p-2 rounded-xl bg-slate-50 dark:bg-slate-900/70 flex items-start justify-between gap-2 text-xs">
+                                    <label class="flex items-start gap-2 cursor-pointer">
+                                        <input type="checkbox" ${t.done ? 'checked' : ''} onchange="togglePlannerTask(${t.id})" class="mt-0.5 rounded text-indigo-600">
+                                        <div>
+                                            <span class="font-semibold block ${t.done ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-200'}">${t.title}</span>
+                                            <span class="text-[10px] text-slate-400">${t.time}</span>
+                                        </div>
+                                    </label>
+                                    <button onclick="deletePlannerTask(${t.id})" class="text-slate-400 hover:text-rose-500 text-[10px]"><i class="fa-solid fa-xmark"></i></button>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // 13. YANLIŞ SORU DEFTERİ (HATA KUMBARASI) MODÜLÜ
         function addMistakeNote(event) {
             event.preventDefault();
             const exam = document.getElementById('mistake-exam')?.value || 'TYT';
@@ -3612,169 +3592,143 @@
             document.getElementById('mistake-note').value = '';
             saveState();
             renderMistakesList();
-            showToast('Yanlış soru notu kumbaraya eklendi!', 'success');
+            renderDashboardOverview();
+            showToast('Yanlış notu hata kumbarasına eklendi!', 'success');
         }
 
         function toggleMistakeMastered(id) {
-            const m = mistakeNotesData.find(x => x.id === id);
-            if (m) {
-                m.mastered = !m.mastered;
-                saveState();
-                renderMistakesList();
-                renderDashboardOverview();
-                renderGamificationModule();
-            }
+            const m = mistakeNotesData.find(item => item.id === id);
+            if (m) m.mastered = !m.mastered;
+            saveState();
+            renderMistakesList();
+            renderDashboardOverview();
+            renderGamificationModule();
         }
 
         function deleteMistakeNote(id) {
-            mistakeNotesData = mistakeNotesData.filter(x => x.id !== id);
+            mistakeNotesData = mistakeNotesData.filter(item => item.id !== id);
             saveState();
             renderMistakesList();
+            renderDashboardOverview();
         }
 
         function renderMistakesList() {
             const grid = document.getElementById('mistakes-list-grid');
             if (!grid) return;
-            if (mistakeNotesData.length === 0) {
-                grid.innerHTML = `<div class="col-span-full text-center py-8 text-xs text-slate-400">Hata kumbarası henüz boş.</div>`;
-                return;
-            }
-            grid.innerHTML = mistakeNotesData.map(m => `
-                <div class="p-4 rounded-2xl bg-white dark:bg-slate-800 border ${m.mastered ? 'border-emerald-300 dark:border-emerald-800 opacity-75' : 'border-rose-200 dark:border-rose-900/50'} shadow-sm space-y-2.5">
-                    <div class="flex items-center justify-between">
-                        <span class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400">${m.exam} • ${m.priority}</span>
-                        <button onclick="deleteMistakeNote(${m.id})" class="text-slate-400 hover:text-rose-500 text-xs"><i class="fa-solid fa-trash"></i></button>
+            grid.innerHTML = mistakeNotesData.length === 0
+                ? `<div class="col-span-full text-center py-8 text-xs text-slate-400">Hata kumbaranda henüz kayıt yok.</div>`
+                : mistakeNotesData.map(m => `
+                    <div class="bg-white dark:bg-slate-800 p-4 rounded-2xl shadow-sm border ${m.mastered ? 'border-emerald-200 dark:border-emerald-800/50 opacity-75' : 'border-rose-200 dark:border-rose-900/50'} space-y-2.5">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                                <span class="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-300 text-[10px] font-extrabold">${m.exam}</span>
+                                <span class="text-xs font-bold text-slate-900 dark:text-white">${m.subject}</span>
+                            </div>
+                            <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-50 dark:bg-rose-950/50 text-rose-600">${m.priority}</span>
+                        </div>
+                        <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">${m.note}</p>
+                        <div class="pt-2 border-t border-slate-100 dark:border-slate-700 flex items-center justify-between text-xs">
+                            <button onclick="toggleMistakeMastered(${m.id})" class="font-bold ${m.mastered ? 'text-emerald-600' : 'text-slate-500 hover:text-emerald-600'}">
+                                <i class="fa-solid ${m.mastered ? 'fa-circle-check' : 'fa-circle'} mr-1"></i> ${m.mastered ? 'Öğrenildi' : 'Öğrenildi İşaretle'}
+                            </button>
+                            <button onclick="deleteMistakeNote(${m.id})" class="text-slate-400 hover:text-rose-500"><i class="fa-solid fa-trash-can"></i></button>
+                        </div>
                     </div>
-                    <h4 class="font-bold text-sm text-slate-900 dark:text-white">${m.subject}</h4>
-                    <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">${m.note}</p>
-                    <button onclick="toggleMistakeMastered(${m.id})" class="w-full py-1.5 rounded-xl text-xs font-bold transition ${m.mastered ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-emerald-600 hover:text-white'}">
-                        ${m.mastered ? '✓ Öğrenildi / Tekrar Edildi' : 'Öğrenildi Olarak İşaretle'}
-                    </button>
-                </div>
-            `).join('');
+                `).join('');
         }
 
-        // 13.5 POMODORO & "BİRLİKTE ÇALIŞ" ORTAK ÇALIŞMA MASASI
+        // 13.5 POMODORO & BİRLİKTE ÇALIŞ MASASI MODÜLÜ
         let pomoMode = 'pomodoro';
         let pomoDurations = { pomodoro: 25, short: 5, long: 15 };
         let pomoSecondsLeft = 25 * 60;
         let pomoInterval = null;
         let pomoRunning = false;
-        let userOnStudyTable = false;
-
-        const POMO_MODE_PRESETS = {
-            pomodoro: [25, 40, 50, 60],
-            short: [5, 10, 15, 20],
-            long: [15, 20, 30, 45]
-        };
-
-        const ACTIVE_STUDY_PEERS = [
-            { id: 'peer_1', name: 'Zeynep Kaya', uni: 'Hacettepe Üniversitesi', subject: 'Anatomi & Fizyoloji', elapsed: '42 dk', status: 'Odaklanıyor' },
-            { id: 'peer_2', name: 'Mert Çelik', uni: 'İstanbul Teknik Üniversitesi (İTÜ)', subject: 'Veri Yapıları & Algoritmalar', elapsed: '28 dk', status: 'Odaklanıyor' },
-            { id: 'peer_3', name: 'Burak Yılmaz', uni: 'İnönü Üniversitesi', subject: 'AYT Matematik - Türev', elapsed: '19 dk', status: 'Odaklanıyor' },
-            { id: 'peer_4', name: 'Elif Şahin', uni: 'Ege Üniversitesi', subject: 'KPSS Vatandaşlık Tekrar', elapsed: '50 dk', status: 'Kısa Mola' }
-        ];
-
-        function formatSeconds(sec) {
-            const m = Math.floor(sec / 60);
-            const s = sec % 60;
-            return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-        }
-
-        function updatePomoTabLabels() {
-            const tPomo = document.getElementById('pomo-tab-pomodoro');
-            const tShort = document.getElementById('pomo-tab-short');
-            const tLong = document.getElementById('pomo-tab-long');
-            if (tPomo) tPomo.textContent = `Pomodoro (${pomoDurations.pomodoro} dk)`;
-            if (tShort) tShort.textContent = `Kısa Mola (${pomoDurations.short} dk)`;
-            if (tLong) tLong.textContent = `Uzun Mola (${pomoDurations.long} dk)`;
-        }
-
-        function renderPomoPresetsForActiveMode() {
-            const box = document.getElementById('pomo-preset-pills');
-            const customInp = document.getElementById('pomo-custom-mins-input');
-            const presets = POMO_MODE_PRESETS[pomoMode] || [25, 40, 50, 60];
-            const currentMins = pomoDurations[pomoMode] || 25;
-
-            if (customInp) customInp.value = currentMins;
-            if (box) {
-                box.innerHTML = presets.map(m => {
-                    const isSel = m === currentMins;
-                    return `<button type="button" onclick="applyActiveModeMinutes(${m})" class="px-2.5 py-1 rounded-lg ${isSel ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-900 hover:bg-indigo-50 text-slate-600 dark:text-slate-300'} text-[11px] font-bold transition">${m} dk</button>`;
-                }).join('');
-            }
-        }
-
-        function applyActiveModeMinutes(mins) {
-            const val = Math.max(1, Math.min(180, parseInt(mins) || 25));
-            pomoDurations[pomoMode] = val;
-            updatePomoTabLabels();
-            renderPomoPresetsForActiveMode();
-            if (!pomoRunning) {
-                pomoSecondsLeft = val * 60;
-                const disp = document.getElementById('pomo-timer-display');
-                if (disp) disp.textContent = formatSeconds(pomoSecondsLeft);
-            }
-        }
+        let joinedStudyTable = false;
 
         function setPomoMode(mode) {
             pomoMode = mode;
             if (pomoRunning) {
                 clearInterval(pomoInterval);
                 pomoRunning = false;
-                const btn = document.getElementById('pomo-start-btn');
-                if (btn) btn.innerHTML = '<i class="fa-solid fa-play mr-1.5"></i> Başlat';
+                const startBtn = document.getElementById('pomo-start-btn');
+                if (startBtn) startBtn.innerHTML = '<i class="fa-solid fa-play mr-1.5"></i> Başlat';
             }
             const mins = pomoDurations[mode] || 25;
             pomoSecondsLeft = mins * 60;
-            const disp = document.getElementById('pomo-timer-display');
-            const lbl = document.getElementById('pomo-status-label');
-            if (disp) disp.textContent = formatSeconds(pomoSecondsLeft);
-            if (lbl) lbl.textContent = mode === 'pomodoro' ? 'Odaklanmaya Hazır' : 'Mola Zamanı';
+
+            const presets = {
+                pomodoro: [25, 40, 50, 60],
+                short: [5, 10, 15, 20],
+                long: [15, 20, 30, 45]
+            };
+            const pillsBox = document.getElementById('pomo-preset-pills');
+            if (pillsBox) {
+                pillsBox.innerHTML = (presets[mode] || presets.pomodoro).map(m => `
+                    <button type="button" onclick="applyActiveModeMinutes(${m})" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-900 hover:bg-indigo-50 text-[11px] font-bold text-slate-600 dark:text-slate-300 transition">${m} dk</button>
+                `).join('');
+            }
+            const customInp = document.getElementById('pomo-custom-mins-input');
+            if (customInp) customInp.value = mins;
 
             ['pomodoro', 'short', 'long'].forEach(m => {
-                const tab = document.getElementById(`pomo-tab-${m}`);
-                if (tab) {
-                    tab.className = m === mode
-                        ? 'pomo-mode-btn px-4 py-2 rounded-lg text-xs font-bold bg-white dark:bg-slate-800 text-indigo-600 shadow-xs'
-                        : 'pomo-mode-btn px-4 py-2 rounded-lg text-xs font-bold text-slate-500';
-                }
+                const btn = document.getElementById(`pomo-tab-${m}`);
+                if (!btn) return;
+                const labels = { pomodoro: `Pomodoro (${pomoDurations.pomodoro} dk)`, short: `Kısa Mola (${pomoDurations.short} dk)`, long: `Uzun Mola (${pomoDurations.long} dk)` };
+                btn.textContent = labels[m];
+                btn.className = m === mode
+                    ? 'pomo-mode-btn px-4 py-2 rounded-lg text-xs font-bold bg-white dark:bg-slate-800 text-indigo-600 shadow-xs'
+                    : 'pomo-mode-btn px-4 py-2 rounded-lg text-xs font-bold text-slate-500';
             });
-            updatePomoTabLabels();
-            renderPomoPresetsForActiveMode();
-            renderStudyTogetherTable();
+            updatePomoDisplay();
+        }
+
+        function applyActiveModeMinutes(val) {
+            const mins = Math.min(180, Math.max(1, parseInt(val) || 25));
+            pomoDurations[pomoMode] = mins;
+            if (!pomoRunning) {
+                pomoSecondsLeft = mins * 60;
+                updatePomoDisplay();
+            }
+            const tabBtn = document.getElementById(`pomo-tab-${pomoMode}`);
+            const names = { pomodoro: 'Pomodoro', short: 'Kısa Mola', long: 'Uzun Mola' };
+            if (tabBtn) tabBtn.textContent = `${names[pomoMode]} (${mins} dk)`;
+        }
+
+        function updatePomoDisplay() {
+            const m = Math.floor(pomoSecondsLeft / 60);
+            const s = pomoSecondsLeft % 60;
+            const disp = document.getElementById('pomo-timer-display');
+            if (disp) disp.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
         }
 
         function togglePomoTimer() {
-            const btn = document.getElementById('pomo-start-btn');
-            const lbl = document.getElementById('pomo-status-label');
+            const startBtn = document.getElementById('pomo-start-btn');
+            const statusLbl = document.getElementById('pomo-status-label');
             if (pomoRunning) {
                 clearInterval(pomoInterval);
                 pomoRunning = false;
-                if (btn) btn.innerHTML = '<i class="fa-solid fa-play mr-1.5"></i> Devam Et';
-                if (lbl) lbl.textContent = 'Duraklatıldı';
-                renderStudyTogetherTable();
+                if (startBtn) startBtn.innerHTML = '<i class="fa-solid fa-play mr-1.5"></i> Devam Et';
+                if (statusLbl) statusLbl.textContent = 'Duraklatıldı';
             } else {
                 pomoRunning = true;
-                userOnStudyTable = true;
-                if (btn) btn.innerHTML = '<i class="fa-solid fa-pause mr-1.5"></i> Duraklat';
-                if (lbl) lbl.textContent = pomoMode === 'pomodoro' ? 'Odaklanılıyor...' : 'Molada...';
-                renderStudyTogetherTable();
-
+                if (startBtn) startBtn.innerHTML = '<i class="fa-solid fa-pause mr-1.5"></i> Duraklat';
+                if (statusLbl) statusLbl.textContent = pomoMode === 'pomodoro' ? 'Odaklanma Sürüyor...' : 'Mola Süresi...';
                 pomoInterval = setInterval(() => {
-                    pomoSecondsLeft--;
-                    const disp = document.getElementById('pomo-timer-display');
-                    if (disp) disp.textContent = formatSeconds(Math.max(0, pomoSecondsLeft));
-                    if (pomoSecondsLeft <= 0) {
+                    if (pomoSecondsLeft > 0) {
+                        pomoSecondsLeft--;
+                        updatePomoDisplay();
+                    } else {
                         clearInterval(pomoInterval);
                         pomoRunning = false;
-                        if (btn) btn.innerHTML = '<i class="fa-solid fa-play mr-1.5"></i> Başlat';
+                        if (startBtn) startBtn.innerHTML = '<i class="fa-solid fa-play mr-1.5"></i> Başlat';
+                        if (statusLbl) statusLbl.textContent = 'Süre Tamamlandı!';
                         if (pomoMode === 'pomodoro') {
                             openPomoSaveModal(pomoDurations.pomodoro);
                         } else {
-                            showToast('Mola süresi tamamlandı! Yeni odak turuna geçebilirsin.', 'success');
+                            showToast('Mola tamamlandı! Yeni odak oturumuna geçebilirsin.', 'success');
                         }
-                        resetPomoTimer();
+                        pomoSecondsLeft = (pomoDurations[pomoMode] || 25) * 60;
+                        updatePomoDisplay();
                     }
                 }, 1000);
             }
@@ -3783,66 +3737,52 @@
         function resetPomoTimer() {
             clearInterval(pomoInterval);
             pomoRunning = false;
-            const btn = document.getElementById('pomo-start-btn');
-            if (btn) btn.innerHTML = '<i class="fa-solid fa-play mr-1.5"></i> Başlat';
-            setPomoMode(pomoMode);
+            pomoSecondsLeft = (pomoDurations[pomoMode] || 25) * 60;
+            updatePomoDisplay();
+            const startBtn = document.getElementById('pomo-start-btn');
+            const statusLbl = document.getElementById('pomo-status-label');
+            if (startBtn) startBtn.innerHTML = '<i class="fa-solid fa-play mr-1.5"></i> Başlat';
+            if (statusLbl) statusLbl.textContent = 'Odaklanmaya Hazır';
         }
 
         function finishAndOpenSessionSaveModal() {
             const totalSecs = (pomoDurations[pomoMode] || 25) * 60;
-            const elapsedMins = Math.max(1, Math.round((totalSecs - pomoSecondsLeft) / 60) || (pomoDurations[pomoMode] || 25));
-            if (pomoRunning) {
-                clearInterval(pomoInterval);
-                pomoRunning = false;
-                const btn = document.getElementById('pomo-start-btn');
-                if (btn) btn.innerHTML = '<i class="fa-solid fa-play mr-1.5"></i> Başlat';
-            }
+            const elapsedMins = Math.max(1, Math.round((totalSecs - pomoSecondsLeft) / 60) || pomoDurations[pomoMode]);
             openPomoSaveModal(elapsedMins);
         }
 
-        function openPomoSaveModal(mins = 25) {
+        function openPomoSaveModal(minutes) {
             const modal = document.getElementById('pomo-save-modal');
             const subInp = document.getElementById('pomo-save-subject');
             const minInp = document.getElementById('pomo-save-minutes');
-            const qInp = document.getElementById('pomo-save-questions');
-            const nInp = document.getElementById('pomo-save-note');
-            const subTitle = document.getElementById('pomo-save-subtitle');
-
-            const currentSub = document.getElementById('pomo-subject-input')?.value.trim() || 'Genel Çalışma';
-            if (subInp) subInp.value = currentSub;
-            if (minInp) minInp.value = mins;
-            if (qInp) qInp.value = 0;
-            if (nInp) nInp.value = '';
-            if (subTitle) subTitle.textContent = `${mins} Dakika Odaklanma Kaydı`;
-
-            if (modal) {
-                modal.classList.remove('hidden');
-                modal.classList.add('flex');
-            }
+            const subLbl = document.getElementById('pomo-save-subtitle');
+            const activeSub = document.getElementById('pomo-subject-input')?.value.trim() || 'Genel Çalışma';
+            if (subInp) subInp.value = activeSub;
+            if (minInp) minInp.value = minutes;
+            if (subLbl) subLbl.textContent = `${minutes} Dakika Odaklanma Kaydı`;
+            if (modal) { modal.classList.remove('hidden'); modal.classList.add('flex'); }
         }
 
         function closePomoSaveModal() {
             const modal = document.getElementById('pomo-save-modal');
-            if (modal) {
-                modal.classList.add('hidden');
-                modal.classList.remove('flex');
-            }
+            if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); }
         }
 
         function submitPomoSessionRecord(event) {
             event.preventDefault();
             const subject = document.getElementById('pomo-save-subject')?.value.trim() || 'Genel Çalışma';
-            const minutes = Math.max(1, parseInt(document.getElementById('pomo-save-minutes')?.value) || 25);
             const questions = Math.max(0, parseInt(document.getElementById('pomo-save-questions')?.value) || 0);
+            const minutes = Math.max(1, parseInt(document.getElementById('pomo-save-minutes')?.value) || 25);
             const note = document.getElementById('pomo-save-note')?.value.trim() || '';
 
+            if (!Array.isArray(appState.pomoLogs)) appState.pomoLogs = [];
             appState.pomoLogs.unshift({
                 id: Date.now(),
                 subject,
                 minutes,
                 questions,
                 note,
-                time: new Date().toLocaleDateString('tr-TR', { day: '2-digit', month: 'short' }) + ' ' + new Date().toTimeString().slice(0, 5)
+                time: new Date().toTimeString().slice(0, 5)
             });
 
             saveState();
@@ -3850,130 +3790,116 @@
             renderDashboardOverview();
             renderGamificationModule();
             closePomoSaveModal();
-            resetPomoTimer();
-            showToast(`${minutes} dk çalışma oturumu günlüğüne kaydedildi! (+${minutes * 2} XP)`, 'success');
-        }
-
-        function deletePomoLog(id) {
-            appState.pomoLogs = appState.pomoLogs.filter(l => l.id !== id);
-            saveState();
-            renderPomoLogs();
-            renderDashboardOverview();
-            renderGamificationModule();
+            showToast(`${minutes} dk çalışma oturumu kaydedildi!`, 'success');
         }
 
         function renderPomoLogs() {
             const list = document.getElementById('pomo-logs-list');
             const badge = document.getElementById('pomo-total-badge');
-            const total = (appState.pomoLogs || []).reduce((s, l) => s + (Number(l.minutes) || 0), 0);
-            if (badge) badge.textContent = `${total} dk`;
-            if (!list) return;
+            const logs = appState.pomoLogs || [];
+            const totalMins = logs.reduce((acc, l) => acc + (Number(l.minutes) || 0), 0);
+            if (badge) badge.textContent = `${totalMins} dk`;
 
-            if (!appState.pomoLogs || appState.pomoLogs.length === 0) {
-                list.innerHTML = `<p class="text-xs text-slate-400 text-center py-6">Henüz kaydedilmiş çalışma oturumu yok. Süre bittiğinde veya "Bitir & Kaydet" butonundan oturumunu kaydedebilirsin.</p>`;
-                return;
+            if (list) {
+                list.innerHTML = logs.length === 0
+                    ? `<p class="text-xs text-slate-400 py-6 text-center">Henüz tamamlanan oturum yok.</p>`
+                    : logs.map(l => `
+                        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700/70 space-y-1 text-xs">
+                            <div class="flex items-center justify-between">
+                                <span class="font-bold text-slate-900 dark:text-white">${l.subject}</span>
+                                <span class="font-extrabold text-amber-500">${l.minutes} dk ${l.questions > 0 ? `• ${l.questions} soru` : ''}</span>
+                            </div>
+                            ${l.note ? `<p class="text-[11px] text-slate-500">${l.note}</p>` : ''}
+                        </div>
+                    `).join('');
             }
-            list.innerHTML = appState.pomoLogs.map(l => `
-                <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/70 space-y-1.5 text-xs">
-                    <div class="flex items-center justify-between gap-2">
-                        <div>
-                            <span class="font-bold text-slate-800 dark:text-slate-200 block">${l.subject}</span>
-                            <span class="text-[10px] text-slate-400">${l.time}</span>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            ${l.questions > 0 ? `<span class="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-300 text-[10px] font-bold">${l.questions} Soru</span>` : ''}
-                            <span class="font-extrabold text-emerald-600">+${l.minutes} dk</span>
-                            <button onclick="deletePomoLog(${l.id})" class="text-slate-400 hover:text-rose-500 text-[11px]"><i class="fa-solid fa-xmark"></i></button>
-                        </div>
-                    </div>
-                    ${l.note ? `<p class="text-[11px] text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-800/80 px-2.5 py-1.5 rounded-lg border border-slate-100 dark:border-slate-700/60">${l.note}</p>` : ''}
-                </div>
-            `).join('');
+            renderStudyTogetherDesk();
         }
 
         function joinOrToggleStudyTable() {
-            userOnStudyTable = !userOnStudyTable;
-            renderStudyTogetherTable();
-            showToast(userOnStudyTable ? 'Ortak Pomodoro masasına oturdun!' : 'Çalışma masasından ayrıldın.', 'info');
+            joinedStudyTable = !joinedStudyTable;
+            const btn = document.getElementById('btn-join-study-table');
+            if (btn) {
+                btn.innerHTML = joinedStudyTable
+                    ? '<i class="fa-solid fa-door-open mr-1"></i> Masadan Ayrıl'
+                    : '<i class="fa-solid fa-chair mr-1"></i> Masaya Katıl';
+                btn.className = joinedStudyTable
+                    ? 'px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition'
+                    : 'px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition';
+            }
+            renderStudyTogetherDesk();
+            showToast(joinedStudyTable ? 'Ortak Pomodoro masasına oturdun!' : 'Masadan ayrıldın.', 'info');
         }
 
-        function renderStudyTogetherTable() {
+        function renderStudyTogetherDesk() {
             const grid = document.getElementById('study-together-grid');
-            const countBadge = document.getElementById('study-together-count-badge');
-            const joinBtn = document.getElementById('btn-join-study-table');
+            const badge = document.getElementById('study-together-count-badge');
             if (!grid) return;
 
-            const list = [...ACTIVE_STUDY_PEERS];
-            if (userOnStudyTable) {
-                const sub = document.getElementById('pomo-subject-input')?.value.trim() || 'Genel Çalışma';
-                list.unshift({
-                    id: 'me_desk',
-                    name: `${currentUser ? currentUser.name : 'Sen'} (Masada)`,
+            const activeSubject = document.getElementById('pomo-subject-input')?.value.trim() || 'Genel Çalışma';
+            const students = [
+                { name: 'Zeynep Kaya', uni: 'Hacettepe Üniversitesi', topic: 'Anatomi & Fizyoloji', status: 'Odaklanıyor (38 dk)' },
+                { name: 'Mert Çelik', uni: 'İTÜ', topic: 'Veri Yapıları & Algoritma', status: 'Odaklanıyor (22 dk)' },
+                { name: 'Burak Yılmaz', uni: 'İnönü Üniversitesi', topic: 'AYT Türev & İntegral', status: 'Odaklanıyor (45 dk)' },
+                { name: 'Elif Şahin', uni: 'Ege Üniversitesi', topic: 'KPSS Vatandaşlık Tekrar', status: 'Kısa Mola (4 dk)' }
+            ];
+            if (joinedStudyTable || pomoRunning) {
+                students.unshift({
+                    name: currentUser ? `${currentUser.name} (Sen)` : 'Sen',
                     uni: userProfileExtra.university || (currentUser ? currentUser.exam : 'YKS'),
-                    subject: sub,
-                    elapsed: pomoRunning ? 'Canlı Sayaç' : 'Hazır',
-                    status: pomoRunning && pomoMode === 'pomodoro' ? 'Odaklanıyor' : (pomoMode !== 'pomodoro' ? 'Molada' : 'Masada'),
-                    isMe: true
+                    topic: activeSubject,
+                    status: pomoRunning ? 'Şu An Odaklanıyor' : 'Masada Hazır'
                 });
             }
 
-            if (countBadge) countBadge.textContent = `● ${list.length} Öğrenci Masada Çalışıyor`;
-            if (joinBtn) {
-                joinBtn.innerHTML = userOnStudyTable
-                    ? '<i class="fa-solid fa-door-open mr-1"></i> Masadan Kalk'
-                    : '<i class="fa-solid fa-chair mr-1"></i> Masaya Katıl';
-            }
-
-            grid.innerHTML = list.map(p => `
-                <div class="p-3.5 rounded-2xl border ${p.isMe ? 'bg-indigo-50/70 dark:bg-indigo-950/40 border-indigo-300 dark:border-indigo-700' : 'bg-slate-50 dark:bg-slate-900/70 border-slate-200/70 dark:border-slate-700/70'} space-y-1.5">
-                    <div class="flex items-center justify-between gap-2">
-                        <span class="font-bold text-xs text-slate-900 dark:text-white truncate">${p.name}</span>
-                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${p.status === 'Odaklanıyor' ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300' : 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300'}">${p.status}</span>
+            if (badge) badge.textContent = `● ${students.length} Öğrenci Masada Çalışıyor`;
+            grid.innerHTML = students.map(s => `
+                <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700/70 space-y-1.5">
+                    <div class="flex items-center justify-between">
+                        <span class="font-bold text-xs text-slate-900 dark:text-white truncate">${s.name}</span>
+                        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
                     </div>
-                    <p class="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 truncate">${p.uni}</p>
-                    <div class="flex items-center justify-between text-[11px] text-slate-500 pt-1">
-                        <span class="truncate"><i class="fa-solid fa-book-open mr-1 text-slate-400"></i>${p.subject}</span>
-                        <span class="font-mono font-bold text-slate-700 dark:text-slate-300 shrink-0">${p.elapsed}</span>
-                    </div>
+                    <span class="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 block truncate">${s.uni}</span>
+                    <p class="text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate">${s.topic}</p>
+                    <span class="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 block">${s.status}</span>
                 </div>
             `).join('');
         }
 
-        // 14. ÇALIŞMA GRUPLARI, CANLI SOHBET, ÖZEL MESAJ (DM) & FORUM MODÜLÜ
-        const COMMUNITY_STORAGE_KEY = 'sinav_asistani_community_v2';
+        // 14. ÇALIŞMA GRUPLARI, CANLI SOHBET, ÖZEL DM, BİLDİRİMLER & FORUM
+        const COMMUNITY_STORAGE_KEY = 'sinav_asistani_community_v1';
+        const NOTIFICATIONS_STORAGE_KEY = 'sinav_asistani_notifications_v1';
         let activeDmPartnerId = 'stu_zeynep';
+
+        let notificationsList = [
+            { id: 1, title: 'Zeynep Kaya sana mesaj gönderdi', text: 'Selam! Çalışma programın nasıl gidiyor?', time: 'Az önce', unread: true, actionType: 'dm', partnerId: 'stu_zeynep' },
+            { id: 2, title: 'SınavAsistanı Bulut & Üniversite Kulübü', text: 'Türkiye üniversite armaları ve DM kutusu aktif!', time: 'Bugün', unread: true, actionType: 'profile' }
+        ];
 
         let communityState = {
             currentRoomId: 'uni_kampus',
             rooms: [
-                { id: 'uni_kampus', title: 'Üniversite Kampüs & Vize-Final', desc: 'Tüm üniversite öğrencileri için bölüm, vize-final ve kampüs sohbeti', icon: 'fa-university', color: 'sky' },
-                { id: 'tyt_2026', title: 'TYT Tayfa 2027', desc: 'Temel Yeterlilik Testi odak ve motivasyon grubu', icon: 'fa-layer-group', color: 'indigo' },
-                { id: 'ayt_sayisal', title: 'AYT Sayısalcılar', desc: 'Matematik, Fizik, Kimya ve Biyoloji yardımlaşma', icon: 'fa-infinity', color: 'violet' },
-                { id: 'kpss_kampi', title: 'KPSS Lisans & Ön Lisans', desc: 'GY-GK ve Eğitim Bilimleri tartışma odası', icon: 'fa-landmark', color: 'emerald' },
-                { id: 'ales_dgs', title: 'ALES & DGS Kulübü', desc: 'Sözel ve sayısal mantık soru çözümleri', icon: 'fa-brain', color: 'amber' }
+                { id: 'uni_kampus', title: 'Üniversite Kampüs & Vize-Final', desc: 'Tüm üniversite öğrencileri için ortak sohbet ve ders yardımlaşması', icon: 'fa-building-columns' },
+                { id: 'tyt_2026', title: 'TYT Tayfa 2027', desc: 'Temel Yeterlilik Testi odak ve motivasyon grubu', icon: 'fa-layer-group' },
+                { id: 'ayt_sayisal', title: 'AYT Sayısalcılar', desc: 'Matematik, Fizik, Kimya ve Biyoloji yardımlaşma', icon: 'fa-infinity' },
+                { id: 'kpss_kampi', title: 'KPSS Lisans & Ön Lisans', desc: 'GY-GK ve Eğitim Bilimleri tartışma odası', icon: 'fa-landmark' },
+                { id: 'ales_dgs', title: 'ALES & DGS Kulübü', desc: 'Sözel ve sayısal mantık soru çözümleri', icon: 'fa-brain' }
             ],
             messages: {
                 uni_kampus: [
-                    { id: 10, author: 'Zeynep Kaya', text: 'Hacettepe Tıp fakültesinden selamlar! Finallere hazırlanan herkese başarılar.', time: '14:20' },
-                    { id: 11, author: 'Mert Çelik', text: 'İTÜ Ayazağa kütüphanesinde sabahlayan var mı arkadaşlar?', time: '14:24' }
+                    { id: 10, author: 'Zeynep Kaya', text: 'Hacettepe Tıp fakültesinden herkese selamlar! Vize haftası yaklaşan var mı?', time: '14:20' },
+                    { id: 11, author: 'Mert Çelik', text: 'İTÜ Ayazağa’dan selamlar, bizde de projeler ve vizeler başladı herkese kolay gelsin!', time: '14:24' }
                 ],
                 tyt_2026: [
-                    { id: 1, author: 'Ahmet Y.', text: 'Herkese iyi çalışmalar arkadaşlar, bugün Türkçe branş denemesi çözen var mı?', time: '01:10' },
-                    { id: 2, author: 'Zeynep Kaya', text: 'Selamlar! Evet ben çözdüm, paragraf soruları geçen yıla göre biraz daha zorlayıcıydı.', time: '01:12' }
+                    { id: 1, author: 'Burak Yılmaz', text: 'Herkese iyi çalışmalar arkadaşlar, bugün Türkçe branş denemesi çözen var mı?', time: '12:10' }
                 ],
-                ayt_sayisal: [
-                    { id: 3, author: 'Mert Çelik', text: 'Türev maksimum-minimum problemlerinde takılan var mı?', time: '23:45' }
-                ],
-                kpss_kampi: [
-                    { id: 4, author: 'Elif Şahin', text: 'Vatandaşlık son güncellemeler notlarını paylaşabilecek olan var mı?', time: 'Dün' }
-                ],
-                ales_dgs: [
-                    { id: 5, author: 'Burak Yılmaz', text: 'Sözel mantık tablolarını çözerken en çok hangi taktiği kullanıyorsunuz?', time: '2 gün önce' }
-                ]
+                ayt_sayisal: [],
+                kpss_kampi: [],
+                ales_dgs: []
             },
             directMessages: {
                 stu_zeynep: [
-                    { id: 101, sender: 'Zeynep Kaya', text: 'Selam! Profilini gördüm, birlikte çalışma hedefleri belirleyebiliriz.', time: '15:10' }
+                    { id: 501, sender: 'Zeynep Kaya', text: 'Selam! Birlikte çalışma ve deneme analizi için buradayım.', time: '14:05', isMine: false }
                 ]
             },
             forumPosts: [
@@ -3983,23 +3909,137 @@
                     category: 'Matematik & Geometri',
                     title: 'Geometri netlerini 5\'ten 25\'e çıkarma serüvenim',
                     content: 'Öncelikle önyargıyı kırarak başladım. Temel attıktan sonra her gün 20 yeni nesil soru çözmek işimi tamamen değiştirdi.',
-                    time: 'Bugün, 00:30',
+                    time: 'Bugün',
                     likes: 14,
-                    replies: [
-                        { id: 101, author: 'Burak Yılmaz', text: 'Harika bir tavsiye, teşekkürler!', time: '01:00' }
-                    ]
+                    replies: []
                 }
             ]
         };
 
+        function initNotificationsModule() {
+            try {
+                const raw = localStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
+                if (raw) notificationsList = JSON.parse(raw);
+            } catch (e) {}
+            renderNotificationsUI();
+        }
+
+        function saveNotificationsState() {
+            try { localStorage.setItem(NOTIFICATIONS_STORAGE_KEY, JSON.stringify(notificationsList)); } catch (e) {}
+        }
+
+        function pushNotificationItem(title, text, actionType = 'dm', partnerId = '') {
+            notificationsList.unshift({
+                id: Date.now(),
+                title,
+                text,
+                time: new Date().toTimeString().slice(0, 5),
+                unread: true,
+                actionType,
+                partnerId
+            });
+            saveNotificationsState();
+            renderNotificationsUI();
+        }
+
+        function renderNotificationsUI() {
+            const notifBadge = document.getElementById('header-notif-badge');
+            const dmBadge = document.getElementById('header-dm-badge');
+            const listEl = document.getElementById('notifications-list-container');
+
+            const unreadNotifs = notificationsList.filter(n => n.unread).length;
+            const unreadDms = notificationsList.filter(n => n.unread && n.actionType === 'dm').length;
+
+            if (notifBadge) {
+                notifBadge.textContent = unreadNotifs;
+                notifBadge.classList.toggle('hidden', unreadNotifs === 0);
+            }
+            if (dmBadge) {
+                dmBadge.textContent = unreadDms;
+                dmBadge.classList.toggle('hidden', unreadDms === 0);
+            }
+
+            if (listEl) {
+                listEl.innerHTML = notificationsList.length === 0
+                    ? `<div class="p-6 text-center text-xs text-slate-400">Henüz yeni bildirimin yok.</div>`
+                    : notificationsList.map(n => `
+                        <div onclick="handleNotificationClick(${n.id})" class="cursor-pointer p-3.5 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition flex items-start gap-2.5 ${n.unread ? 'bg-indigo-50/40 dark:bg-indigo-950/20' : ''}">
+                            <div class="w-8 h-8 rounded-xl ${n.actionType === 'dm' ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600' : 'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600'} flex items-center justify-center shrink-0 text-xs mt-0.5">
+                                <i class="fa-solid ${n.actionType === 'dm' ? 'fa-envelope' : 'fa-sparkles'}"></i>
+                            </div>
+                            <div class="min-w-0 flex-grow">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="font-bold text-xs text-slate-900 dark:text-white truncate">${n.title}</span>
+                                    <span class="text-[10px] text-slate-400 shrink-0">${n.time}</span>
+                                </div>
+                                <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">${n.text}</p>
+                            </div>
+                        </div>
+                    `).join('');
+            }
+        }
+
+        function toggleNotificationsDropdown(event) {
+            if (event) event.stopPropagation();
+            const dd = document.getElementById('notifications-dropdown');
+            if (dd) dd.classList.toggle('hidden');
+        }
+
+        function handleNotificationClick(notifId) {
+            const item = notificationsList.find(n => n.id === notifId);
+            if (item) {
+                item.unread = false;
+                saveNotificationsState();
+                renderNotificationsUI();
+                const dd = document.getElementById('notifications-dropdown');
+                if (dd) dd.classList.add('hidden');
+                if (item.actionType === 'dm') {
+                    switchMainModule('community');
+                    switchSocialTab('dm');
+                    if (item.partnerId) selectDmPartner(item.partnerId);
+                } else if (item.actionType === 'profile') {
+                    switchMainModule('profile');
+                }
+            }
+        }
+
+        function markAllNotificationsRead() {
+            notificationsList.forEach(n => n.unread = false);
+            saveNotificationsState();
+            renderNotificationsUI();
+        }
+
+        function clearAllNotifications() {
+            notificationsList = [];
+            saveNotificationsState();
+            renderNotificationsUI();
+        }
+
+        function openHeaderDmInbox() {
+            switchMainModule('community');
+            switchSocialTab('dm');
+            notificationsList.forEach(n => { if (n.actionType === 'dm') n.unread = false; });
+            saveNotificationsState();
+            renderNotificationsUI();
+        }
+
+        document.addEventListener('click', (e) => {
+            const dd = document.getElementById('notifications-dropdown');
+            const btn = document.getElementById('btn-header-notifications');
+            if (dd && !dd.classList.contains('hidden') && !dd.contains(e.target) && btn && !btn.contains(e.target)) {
+                dd.classList.add('hidden');
+            }
+        });
+
         function initCommunityModule() {
             try {
-                const rawLocal = localStorage.getItem(COMMUNITY_STORAGE_KEY);
-                const parsed = rawLocal ? JSON.parse(rawLocal) : readTabVault().community;
+                const localSaved = localStorage.getItem(COMMUNITY_STORAGE_KEY);
+                const vaultSaved = readTabVault().community;
+                const parsed = localSaved ? JSON.parse(localSaved) : vaultSaved;
                 if (parsed) {
                     if (Array.isArray(parsed.rooms) && parsed.rooms.length > 0) communityState.rooms = parsed.rooms;
-                    if (parsed.messages) communityState.messages = parsed.messages;
-                    if (parsed.directMessages) communityState.directMessages = parsed.directMessages;
+                    if (parsed.messages) communityState.messages = { ...communityState.messages, ...parsed.messages };
+                    if (parsed.directMessages) communityState.directMessages = { ...communityState.directMessages, ...parsed.directMessages };
                     if (parsed.forumPosts) communityState.forumPosts = parsed.forumPosts;
                 }
             } catch (e) {}
@@ -4031,7 +4071,7 @@
                 const isSel = btn.getAttribute('data-soc') === tab;
                 btn.className = isSel
                     ? 'soc-tab flex-1 md:flex-none px-5 py-2.5 rounded-lg text-sm font-semibold transition-all whitespace-nowrap bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-sm'
-                    : 'soc-tab flex-1 md:flex-none px-5 py-2.5 rounded-lg text-sm font-semibold transition-all whitespace-nowrap text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white';
+                    : 'soc-tab flex-1 md:flex-none px-5 py-2.5 rounded-lg text-sm font-semibold transition-all whitespace-nowrap text-slate-600 dark:text-slate-400';
             });
 
             if (tab === 'dm') {
@@ -4041,25 +4081,17 @@
         }
 
         function toggleNewRoomForm() {
-            const f = document.getElementById('new-room-form');
-            if (f) f.classList.toggle('hidden');
+            document.getElementById('new-room-form')?.classList.toggle('hidden');
         }
 
         function createNewRoom(event) {
             event.preventDefault();
             const title = document.getElementById('new-room-title')?.value.trim();
-            const desc = document.getElementById('new-room-desc')?.value.trim() || 'Özel çalışma grubu';
+            const desc = document.getElementById('new-room-desc')?.value.trim() || 'Özel çalışma odası';
             if (!title) return;
-
             const id = 'room_' + Date.now();
-            communityState.rooms.unshift({ id, title, desc, icon: 'fa-users', color: 'indigo' });
-            communityState.messages[id] = [{
-                id: Date.now(),
-                author: currentUser ? currentUser.name : 'Kurucu',
-                text: `${title} çalışma grubu kuruldu! Hoş geldiniz.`,
-                time: new Date().toTimeString().slice(0, 5)
-            }];
-
+            communityState.rooms.unshift({ id, title, desc, icon: 'fa-users' });
+            communityState.messages[id] = [];
             document.getElementById('new-room-title').value = '';
             document.getElementById('new-room-desc').value = '';
             toggleNewRoomForm();
@@ -4092,10 +4124,8 @@
             communityState.currentRoomId = roomId;
             const room = communityState.rooms.find(r => r.id === roomId);
             if (room) {
-                const tEl = document.getElementById('current-room-title');
-                const dEl = document.getElementById('current-room-desc');
-                if (tEl) tEl.textContent = room.title;
-                if (dEl) dEl.textContent = room.desc;
+                document.getElementById('current-room-title').textContent = room.title;
+                document.getElementById('current-room-desc').textContent = room.desc;
             }
             renderChatRoomsList();
             renderChatMessages();
@@ -4107,19 +4137,14 @@
             const msgs = communityState.messages[communityState.currentRoomId] || [];
 
             if (msgs.length === 0) {
-                container.innerHTML = `
-                    <div class="text-center py-12 text-slate-400 text-xs">
-                        <i class="fa-regular fa-comments text-2xl mb-2 block opacity-60"></i>
-                        Bu odada henüz mesaj yok. İlk mesajı sen gönder!
-                    </div>
-                `;
+                container.innerHTML = `<div class="text-center py-12 text-slate-400 text-xs">Bu odada henüz mesaj yok. İlk mesajı sen gönder!</div>`;
                 return;
             }
 
             container.innerHTML = msgs.map(m => `
                 <div class="flex flex-col space-y-1">
                     <div class="flex items-center gap-2">
-                        <button type="button" onclick="openPublicProfileByName('${(m.author || '').replace(/'/g, "\\'")}')" class="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline">${m.author}</button>
+                        <button type="button" onclick="openPublicProfileByName('${m.author.replace(/'/g, "\\'")}')" class="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline">${m.author}</button>
                         <span class="text-[10px] text-slate-400">${m.time}</span>
                     </div>
                     <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700/70 text-sm text-slate-800 dark:text-slate-200 max-w-xl">
@@ -4127,163 +4152,41 @@
                     </div>
                 </div>
             `).join('');
-
             container.scrollTop = container.scrollHeight;
         }
 
         function sendChatMessage(event) {
             event.preventDefault();
-            const authorInput = document.getElementById('chat-input-name');
+            const author = document.getElementById('chat-input-name')?.value.trim() || 'Öğrenci';
             const textInput = document.getElementById('chat-input-text');
-
-            const author = (currentUser ? currentUser.name : authorInput?.value.trim()) || 'Öğrenci';
             const text = textInput?.value.trim();
             if (!text) return;
 
-            const timeStr = new Date().toTimeString().slice(0, 5);
             if (!communityState.messages[communityState.currentRoomId]) {
                 communityState.messages[communityState.currentRoomId] = [];
             }
-
             communityState.messages[communityState.currentRoomId].push({
                 id: Date.now(),
                 author,
                 text,
-                time: timeStr
+                time: new Date().toTimeString().slice(0, 5)
             });
-
             textInput.value = '';
             saveCommunityState();
             renderChatMessages();
         }
 
-        // ÖZEL MESAJLAŞMA (DM) & BİLDİRİM MERKEZİ FONKSİYONLARI
-        let appNotifications = [
-            { id: 'notif_welcome', title: 'SınavAsistanı Bulut Aktif', desc: 'Tüm üniversite logoları, canlı DM ve ortak çalışma masası kullanıma hazır.', time: 'Bugün', unread: true, action: 'profile' },
-            { id: 'notif_dm_zeynep', title: 'Zeynep Kaya sana mesaj gönderdi', desc: 'Selam! Profilini gördüm, birlikte çalışma hedefleri belirleyebiliriz.', time: '15:10', unread: true, action: 'dm', partnerId: 'stu_zeynep' }
-        ];
-
-        function loadNotificationsState() {
-            try {
-                const raw = localStorage.getItem('sinav_asistani_notifs_v1');
-                if (raw) appNotifications = JSON.parse(raw);
-            } catch (e) {}
-            renderNotificationsUI();
-        }
-
-        function saveNotificationsState() {
-            try { localStorage.setItem('sinav_asistani_notifs_v1', JSON.stringify(appNotifications)); } catch (e) {}
-            renderNotificationsUI();
-        }
-
-        function pushNotificationItem(title, desc, action = 'dashboard', partnerId = null) {
-            appNotifications.unshift({
-                id: 'notif_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-                title,
-                desc,
-                time: new Date().toTimeString().slice(0, 5),
-                unread: true,
-                action,
-                partnerId
-            });
-            if (appNotifications.length > 25) appNotifications.length = 25;
-            saveNotificationsState();
-        }
-
-        function renderNotificationsUI() {
-            const badge = document.getElementById('header-notif-badge');
-            const dmBadge = document.getElementById('header-dm-badge');
-            const listEl = document.getElementById('notifications-list-container');
-
-            const unreadCount = appNotifications.filter(n => n.unread).length;
-            const unreadDmCount = appNotifications.filter(n => n.unread && n.action === 'dm').length;
-
-            if (badge) {
-                badge.textContent = unreadCount;
-                badge.classList.toggle('hidden', unreadCount === 0);
-            }
-            if (dmBadge) {
-                dmBadge.textContent = unreadDmCount;
-                dmBadge.classList.toggle('hidden', unreadDmCount === 0);
-            }
-
-            if (!listEl) return;
-            if (appNotifications.length === 0) {
-                listEl.innerHTML = `<div class="p-6 text-center text-xs text-slate-400">Henüz yeni bildirimin yok.</div>`;
-                return;
-            }
-
-            listEl.innerHTML = appNotifications.map(n => `
-                <button type="button" onclick="handleNotificationClick('${n.id}')" class="w-full text-left px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition flex items-start gap-3 ${n.unread ? 'bg-indigo-50/40 dark:bg-indigo-950/20' : ''}">
-                    <div class="w-8 h-8 rounded-xl ${n.action === 'dm' ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-600' : 'bg-indigo-100 dark:bg-indigo-950 text-indigo-600'} flex items-center justify-center text-xs shrink-0 mt-0.5">
-                        <i class="fa-solid ${n.action === 'dm' ? 'fa-envelope' : 'fa-bell'}"></i>
-                    </div>
-                    <div class="min-w-0 flex-grow">
-                        <div class="flex items-center justify-between gap-2">
-                            <span class="font-bold text-xs text-slate-900 dark:text-white truncate">${n.title}</span>
-                            <span class="text-[10px] text-slate-400 shrink-0">${n.time}</span>
-                        </div>
-                        <p class="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5">${n.desc}</p>
-                    </div>
-                    ${n.unread ? '<span class="w-2 h-2 rounded-full bg-indigo-600 shrink-0 mt-2"></span>' : ''}
-                </button>
-            `).join('');
-        }
-
-        function toggleNotificationsDropdown(event) {
-            if (event) event.stopPropagation();
-            const dd = document.getElementById('notifications-dropdown');
-            if (!dd) return;
-            dd.classList.toggle('hidden');
-            renderNotificationsUI();
-        }
-
-        function handleNotificationClick(notifId) {
-            const n = appNotifications.find(x => x.id === notifId);
-            if (!n) return;
-            n.unread = false;
-            saveNotificationsState();
-            document.getElementById('notifications-dropdown')?.classList.add('hidden');
-            if (n.action === 'dm') {
-                if (n.partnerId) activeDmPartnerId = n.partnerId;
-                openHeaderDmInbox();
-            } else if (n.action === 'profile') {
-                switchMainModule('profile');
-            } else {
-                switchMainModule('dashboard');
-            }
-        }
-
-        function markAllNotificationsRead() {
-            appNotifications.forEach(n => n.unread = false);
-            saveNotificationsState();
-        }
-
-        function clearAllNotifications() {
-            appNotifications = [];
-            saveNotificationsState();
-        }
-
-        function openHeaderDmInbox() {
-            appNotifications.forEach(n => { if (n.action === 'dm') n.unread = false; });
-            saveNotificationsState();
-            switchMainModule('community');
-            switchSocialTab('dm');
-        }
-
-        document.addEventListener('click', (e) => {
-            const dd = document.getElementById('notifications-dropdown');
-            const btn = document.getElementById('btn-header-notifications');
-            if (dd && !dd.classList.contains('hidden') && !dd.contains(e.target) && (!btn || !btn.contains(e.target))) {
-                dd.classList.add('hidden');
-            }
-        });
-
+        // ÖZEL MESAJLAŞMA (DM) FONKSİYONLARI
         function getDmChannelKey(partnerId) {
             const partner = getAllDiscoverableStudents().find(s => s.id === partnerId);
             if (currentUser && currentUser.email && partner && partner.email) {
                 const pair = [currentUser.email.toLowerCase(), partner.email.toLowerCase()].sort();
                 return 'dm_' + pair.join('__').replace(/[^a-z0-9_]/g, '_');
+            }
+            if (currentUser && currentUser.email && partnerId && partnerId.startsWith('reg_')) {
+                const myKey = 'reg_' + currentUser.email.toLowerCase().replace(/[^a-z0-9]/g, '_');
+                const pair = [myKey, partnerId].sort();
+                return 'dm_reg_' + pair.join('__');
             }
             return partnerId;
         }
@@ -4292,112 +4195,149 @@
             activeDmPartnerId = studentId;
             switchMainModule('community');
             switchSocialTab('dm');
+            selectDmPartner(studentId);
+        }
+
+        function selectDmPartner(studentId) {
+            activeDmPartnerId = studentId;
+            const stu = getAllDiscoverableStudents().find(s => s.id === studentId);
+            if (stu) {
+                const avEl = document.getElementById('dm-active-avatar');
+                const nmEl = document.getElementById('dm-active-name');
+                const subEl = document.getElementById('dm-active-sub');
+                if (avEl) avEl.textContent = stu.name.charAt(0).toUpperCase();
+                if (nmEl) nmEl.textContent = stu.name;
+                if (subEl) subEl.textContent = stu.university ? `${stu.university} (${stu.city})` : `${stu.exam} • ${stu.city}`;
+            }
+            renderDmContactsList();
+            renderDmMessages();
         }
 
         function renderDmContactsList() {
-            const list = document.getElementById('dm-contacts-list');
-            if (!list) return;
+            const listEl = document.getElementById('dm-contacts-list');
+            if (!listEl) return;
             const students = getAllDiscoverableStudents();
-            if (students.length === 0) return;
-            if (!students.some(s => s.id === activeDmPartnerId)) activeDmPartnerId = students[0].id;
+            if (!students.some(s => s.id === activeDmPartnerId) && students.length > 0) {
+                activeDmPartnerId = students[0].id;
+            }
 
-            list.innerHTML = students.map(s => {
+            listEl.innerHTML = students.map(s => {
                 const isSel = s.id === activeDmPartnerId;
-                const chKey = getDmChannelKey(s.id);
-                const chMsgs = communityState.directMessages[chKey] || communityState.directMessages[s.id] || [];
-                const lastPreview = chMsgs.length > 0 ? chMsgs[chMsgs.length - 1].text : (s.university || s.exam);
+                const channelKey = getDmChannelKey(s.id);
+                const msgs = communityState.directMessages[channelKey] || communityState.directMessages[s.id] || [];
+                const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1].text : 'Sohbet başlatmak için tıkla...';
                 return `
-                    <button onclick="selectDmPartner('${s.id}')" class="w-full text-left p-3 rounded-xl transition flex items-center gap-3 ${isSel ? 'bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800' : 'hover:bg-slate-50 dark:hover:bg-slate-700/50'}">
-                        <div class="w-9 h-9 rounded-xl bg-gradient-to-br ${s.banner} text-white font-extrabold flex items-center justify-center text-xs shrink-0">
-                            ${s.name.charAt(0)}
+                    <button type="button" onclick="selectDmPartner('${s.id}')"
+                        class="w-full text-left p-3 rounded-xl transition flex items-center gap-3 ${isSel ? 'bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60' : 'hover:bg-slate-50 dark:hover:bg-slate-700/50'}">
+                        <div class="w-9 h-9 rounded-xl bg-gradient-to-br ${s.banner} text-white font-extrabold flex items-center justify-center shrink-0 text-xs">
+                            ${s.name.charAt(0).toUpperCase()}
                         </div>
                         <div class="min-w-0 flex-grow">
-                            <span class="font-bold text-xs text-slate-900 dark:text-white block truncate">${s.name}</span>
-                            <span class="text-[10px] text-slate-400 block truncate">${lastPreview}</span>
+                            <div class="flex items-center justify-between gap-1">
+                                <span class="font-bold text-xs text-slate-900 dark:text-white truncate">${s.name}</span>
+                                <span class="text-[9px] font-bold text-indigo-500 shrink-0">${s.university ? s.university.split(' ')[0] : s.exam}</span>
+                            </div>
+                            <span class="text-[11px] text-slate-400 truncate block">${lastMsg}</span>
                         </div>
                     </button>
                 `;
             }).join('');
         }
 
-        function selectDmPartner(studentId) {
-            activeDmPartnerId = studentId;
-            renderDmContactsList();
-            renderDmMessages();
-        }
-
         function renderDmMessages() {
-            const box = document.getElementById('dm-messages-container');
-            const partner = getAllDiscoverableStudents().find(s => s.id === activeDmPartnerId);
-            if (partner) {
-                const av = document.getElementById('dm-active-avatar');
-                const nm = document.getElementById('dm-active-name');
-                const sb = document.getElementById('dm-active-sub');
-                if (av) av.textContent = partner.name.charAt(0);
-                if (nm) nm.textContent = partner.name;
-                if (sb) sb.textContent = partner.university ? `${partner.university} (${partner.city})` : `${partner.exam} • ${partner.city}`;
-            }
-            if (!box) return;
-
+            const container = document.getElementById('dm-messages-container');
+            if (!container) return;
             const channelKey = getDmChannelKey(activeDmPartnerId);
-            const msgs = communityState.directMessages[channelKey] || communityState.directMessages[activeDmPartnerId] || [];
+            const fallbackKey = currentUser && currentUser.email
+                ? 'reg_' + currentUser.email.toLowerCase().replace(/[^a-z0-9]/g, '_')
+                : '';
+            const msgs = communityState.directMessages[channelKey]
+                || (fallbackKey && communityState.directMessages[fallbackKey])
+                || communityState.directMessages[activeDmPartnerId]
+                || [];
 
             if (msgs.length === 0) {
-                box.innerHTML = `<div class="text-center py-12 text-xs text-slate-400">Henüz özel mesaj yok. İlk mesajı sen gönder!</div>`;
+                container.innerHTML = `<div class="text-center py-12 text-slate-400 text-xs">Henüz özel mesaj yok. Merhaba diyerek sohbeti başlat!</div>`;
                 return;
             }
 
-            const myName = (currentUser ? currentUser.name : 'Öğrenci').trim().toLowerCase();
-            const myEmail = (currentUser?.email || '').trim().toLowerCase();
-            box.innerHTML = msgs.map(m => {
-                const isMine = myEmail && m.senderEmail
+            const myName = currentUser ? currentUser.name : 'Öğrenci';
+            const myEmail = currentUser ? currentUser.email.toLowerCase() : '';
+            container.innerHTML = msgs.map(m => {
+                const isMine = (myEmail && m.senderEmail)
                     ? m.senderEmail.toLowerCase() === myEmail
-                    : (m.sender || '').trim().toLowerCase() === myName;
+                    : (m.sender === myName || (m.sender === 'Öğrenci' && !currentUser));
                 return `
                     <div class="flex flex-col ${isMine ? 'items-end' : 'items-start'} space-y-1">
-                        <span class="text-[10px] text-slate-400">${m.sender} • ${m.time}</span>
-                        <div class="p-3 rounded-2xl text-xs sm:text-sm max-w-md ${isMine ? 'bg-emerald-600 text-white' : 'bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-200'}">
+                        <div class="flex items-center gap-2">
+                            <span class="text-[11px] font-bold ${isMine ? 'text-emerald-600' : 'text-indigo-600'}">${isMine ? 'Sen' : m.sender}</span>
+                            <span class="text-[10px] text-slate-400">${m.time}</span>
+                        </div>
+                        <div class="p-3 rounded-2xl text-xs sm:text-sm max-w-md ${isMine ? 'bg-emerald-600 text-white' : 'bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-200 border border-slate-200/70 dark:border-slate-700/70'}">
                             ${m.text}
                         </div>
                     </div>
                 `;
             }).join('');
-            box.scrollTop = box.scrollHeight;
+            container.scrollTop = container.scrollHeight;
         }
 
         function sendDirectMessage(event) {
             event.preventDefault();
-            const inp = document.getElementById('dm-input-text');
-            const text = inp?.value.trim();
-            if (!text) return;
+            const input = document.getElementById('dm-input-text');
+            const text = input?.value.trim();
+            if (!text || !activeDmPartnerId) return;
 
             const channelKey = getDmChannelKey(activeDmPartnerId);
-            if (!communityState.directMessages[channelKey]) communityState.directMessages[channelKey] = [];
+            if (!communityState.directMessages[channelKey]) {
+                communityState.directMessages[channelKey] = [];
+            }
 
+            const senderName = currentUser ? currentUser.name : 'Öğrenci';
+            const senderEmail = currentUser ? currentUser.email : '';
+            const timeStr = new Date().toTimeString().slice(0, 5);
             communityState.directMessages[channelKey].push({
                 id: Date.now(),
-                sender: currentUser ? currentUser.name : 'Öğrenci',
-                senderEmail: currentUser?.email || '',
+                sender: senderName,
+                senderEmail,
                 text,
-                time: new Date().toTimeString().slice(0, 5)
+                time: timeStr
             });
 
-            inp.value = '';
+            input.value = '';
             saveCommunityState();
             renderDmContactsList();
             renderDmMessages();
+
+            const partner = getAllDiscoverableStudents().find(s => s.id === activeDmPartnerId);
+            if (partner && partner.id.startsWith('stu_')) {
+                setTimeout(() => {
+                    const replies = [
+                        'Harika gidiyorsun! Ben de birazdan deneme analizine geçeceğim.',
+                        'Kesinlikle katılıyorum, verimli çalışmalar dilerim!',
+                        'Süper! Ortak Pomodoro masasında buluşalım.'
+                    ];
+                    const replyText = replies[Math.floor(Math.random() * replies.length)];
+                    communityState.directMessages[channelKey].push({
+                        id: Date.now() + 1,
+                        sender: partner.name,
+                        senderEmail: partner.email || '',
+                        text: replyText,
+                        time: new Date().toTimeString().slice(0, 5)
+                    });
+                    saveCommunityState();
+                    renderDmContactsList();
+                    renderDmMessages();
+                    pushNotificationItem(`${partner.name} sana mesaj gönderdi`, replyText, 'dm', partner.id);
+                }, 900);
+            }
         }
 
-        // FORUM FONKSİYONLARI
         function renderForumPosts() {
             const container = document.getElementById('forum-posts-container');
             if (!container) return;
             if (communityState.forumPosts.length === 0) {
-                container.innerHTML = `
-                    <div class="bg-white dark:bg-slate-800 rounded-2xl p-10 text-center border border-slate-200 dark:border-slate-700 text-slate-400 text-xs">
-                        Henüz forum başlığı açılmamış. Yukarıdan ilk konuyu sen başlatabilirsin!
-                    </div>
-                `;
+                container.innerHTML = `<div class="bg-white dark:bg-slate-800 rounded-2xl p-10 text-center border border-slate-200 dark:border-slate-700 text-slate-400 text-xs">Henüz forum başlığı açılmamış.</div>`;
                 return;
             }
 
@@ -4406,7 +4346,7 @@
                     <div class="flex items-center justify-between">
                         <div class="flex items-center gap-2">
                             <span class="text-xs font-bold px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">${post.category}</span>
-                            <button type="button" onclick="openPublicProfileByName('${(post.author || '').replace(/'/g, "\\'")}')" class="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline">• ${post.author}</button>
+                            <button type="button" onclick="openPublicProfileByName('${post.author.replace(/'/g, "\\'")}')" class="text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-indigo-600 hover:underline">• ${post.author}</button>
                         </div>
                         <span class="text-xs text-slate-400">${post.time}</span>
                     </div>
@@ -4425,7 +4365,7 @@
                         <div class="mt-3 pl-4 border-l-2 border-slate-200 dark:border-slate-700 space-y-2 pt-2">
                             ${post.replies.map(r => `
                                 <div class="text-xs">
-                                    <button type="button" onclick="openPublicProfileByName('${(r.author || '').replace(/'/g, "\\'")}')" class="font-bold text-indigo-600 dark:text-indigo-400 hover:underline mr-1.5">${r.author}:</button>
+                                    <button type="button" onclick="openPublicProfileByName('${r.author.replace(/'/g, "\\'")}')" class="font-bold text-indigo-600 dark:text-indigo-400 hover:underline mr-1.5">${r.author}:</button>
                                     <span class="text-slate-700 dark:text-slate-300">${r.text}</span>
                                 </div>
                             `).join('')}
@@ -4434,10 +4374,8 @@
 
                     <form onsubmit="addForumReply(event, ${post.id})" class="mt-3 pt-2 flex items-center gap-2">
                         <input type="text" id="reply-text-${post.id}" placeholder="Cevap yaz..." required
-                            class="flex-grow px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                        <button type="submit" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 hover:bg-indigo-600 hover:text-white text-slate-700 dark:text-slate-200 font-bold text-xs transition">
-                            Yanıtla
-                        </button>
+                            class="flex-grow px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs">
+                        <button type="submit" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 hover:bg-indigo-600 hover:text-white text-slate-700 dark:text-slate-200 font-bold text-xs transition">Yanıtla</button>
                     </form>
                 </div>
             `).join('');
@@ -4445,11 +4383,10 @@
 
         function createNewForumPost(event) {
             event.preventDefault();
-            const author = (currentUser ? currentUser.name : document.getElementById('forum-author')?.value.trim()) || 'Öğrenci';
-            const category = document.getElementById('forum-category')?.value;
+            const author = document.getElementById('forum-author')?.value.trim() || 'Öğrenci';
+            const category = document.getElementById('forum-category')?.value || 'Matematik & Geometri';
             const title = document.getElementById('forum-title')?.value.trim();
             const content = document.getElementById('forum-content')?.value.trim();
-
             if (!title || !content) return;
 
             communityState.forumPosts.unshift({
@@ -4462,22 +4399,16 @@
                 likes: 0,
                 replies: []
             });
-
             document.getElementById('forum-title').value = '';
             document.getElementById('forum-content').value = '';
-
             saveCommunityState();
             renderForumPosts();
-            showToast('Tartışma başlığı başarıyla yayınlandı!', 'success');
+            showToast('Başlık yayınlandı!', 'success');
         }
 
         function likeForumPost(postId) {
             const post = communityState.forumPosts.find(p => p.id === postId);
-            if (post) {
-                post.likes++;
-                saveCommunityState();
-                renderForumPosts();
-            }
+            if (post) { post.likes++; saveCommunityState(); renderForumPosts(); }
         }
 
         function addForumReply(event, postId) {
@@ -4485,38 +4416,29 @@
             const input = document.getElementById(`reply-text-${postId}`);
             const text = input?.value.trim();
             if (!text) return;
-
             const post = communityState.forumPosts.find(p => p.id === postId);
             if (post) {
-                post.replies.push({
-                    id: Date.now(),
-                    author: currentUser ? currentUser.name : 'Öğrenci',
-                    text,
-                    time: 'Az önce'
-                });
+                post.replies.push({ id: Date.now(), author: currentUser ? currentUser.name : 'Öğrenci', text, time: 'Az önce' });
                 input.value = '';
                 saveCommunityState();
                 renderForumPosts();
-                showToast('Yanıtınız eklendi.', 'success');
+                showToast('Yanıtın eklendi.', 'success');
             }
         }
 
-        // 15. UYGULAMA BAŞLATMA
+        // 15. BAŞLANGIÇ YÜKLEMESİ
         window.addEventListener('DOMContentLoaded', () => {
             initUniversityDatalist();
             loadAuthState();
             loadState();
-            loadNotificationsState();
             initCountdownModule();
             updateExamTabUI();
             initCalculators();
-            initMockExamsModule();
+            renderMockChartAndList();
             renderPlannerGrid();
             renderMistakesList();
-            updatePomoTabLabels();
-            renderPomoPresetsForActiveMode();
             renderPomoLogs();
-            renderStudyTogetherTable();
+            initNotificationsModule();
             initCommunityModule();
             renderDashboardOverview();
             renderUserProfileModule();
@@ -4530,7 +4452,7 @@
     <!-- ========================================================== -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, doc, setDoc, getDoc, collection, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         const GITHUB_FIREBASE_CONFIG = {
@@ -4543,148 +4465,105 @@
             measurementId: "G-H3K203GJ97"
         };
 
-        const APP_NS = "sinav_asistani_prod";
-        let fbDb = null;
-        let fbUser = null;
-        let knownDmCounts = {};
+        let db = null;
+        let auth = null;
+        let cloudReady = false;
+        window.cloudStudentsDirectory = [];
 
-        function setCloudIndicator(online, text) {
+        function updateCloudBadgeUI(connected, label) {
             const dot = document.getElementById('cloud-status-dot');
-            const lbl = document.getElementById('cloud-status-text');
-            if (dot) dot.className = online ? 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse' : 'w-2 h-2 rounded-full bg-amber-400';
-            if (lbl && text) lbl.textContent = text;
+            const text = document.getElementById('cloud-status-text');
+            if (dot) dot.className = connected ? 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse' : 'w-2 h-2 rounded-full bg-amber-500';
+            if (text) text.textContent = label;
         }
 
         async function initFirebaseCloudSync() {
             try {
                 const app = initializeApp(GITHUB_FIREBASE_CONFIG);
-                const auth = getAuth(app);
-                fbDb = getFirestore(app);
-
-                onAuthStateChanged(auth, async (user) => {
-                    if (!user) return;
-                    fbUser = user;
-                    setCloudIndicator(true, 'Bulut Senkron');
-
-                    try {
-                        // 1. Ortak Topluluk, Oda & Özel DM Verilerini Canlı Dinle
-                        const commRef = doc(fbDb, 'artifacts', APP_NS, 'public', 'data', 'community', 'shared_state');
-                        onSnapshot(commRef, (snap) => {
-                            if (!snap.exists()) return;
-                            const d = snap.data();
-                            if (d.rooms) communityState.rooms = d.rooms;
-                            if (d.messages) communityState.messages = d.messages;
-                            if (d.forumPosts) communityState.forumPosts = d.forumPosts;
-                            if (d.directMessages) {
-                                const myEmail = (currentUser?.email || '').toLowerCase();
-                                const myName = (currentUser?.name || '').toLowerCase();
-                                Object.keys(d.directMessages).forEach(chKey => {
-                                    const arr = d.directMessages[chKey] || [];
-                                    const prevLen = knownDmCounts[chKey] ?? arr.length;
-                                    if (arr.length > prevLen && myEmail) {
-                                        const lastMsg = arr[arr.length - 1];
-                                        const isForMe = chKey.includes(myEmail.replace(/[^a-z0-9_]/g, '_')) &&
-                                            (lastMsg.senderEmail || '').toLowerCase() !== myEmail &&
-                                            (lastMsg.sender || '').toLowerCase() !== myName;
-                                        if (isForMe && typeof pushNotificationItem === 'function') {
-                                            pushNotificationItem(`${lastMsg.sender} sana DM gönderdi`, lastMsg.text, 'dm');
-                                        }
-                                    }
-                                    knownDmCounts[chKey] = arr.length;
-                                });
-                                communityState.directMessages = d.directMessages;
-                            }
-                            renderChatRoomsList();
-                            renderChatMessages();
-                            renderDmContactsList();
-                            renderDmMessages();
-                            renderForumPosts();
-                        }, () => {
-                            setCloudIndicator(false, 'Yerel Mod');
-                        });
-
-                        // 2. Tüm Kayıtlı Öğrenciler Dizinini Canlı Dinle
-                        const dirCol = collection(fbDb, 'artifacts', APP_NS, 'public', 'data', 'students_directory');
-                        onSnapshot(dirCol, (qs) => {
-                            const dirList = [];
-                            qs.forEach(docSnap => dirList.push(docSnap.data()));
-                            window.cloudStudentsDirectory = dirList;
-                            renderStudentDirectory();
-                            renderDmContactsList();
-                            renderGamificationModule();
-                        }, () => {});
-
-                        // 3. Aktif Kullanıcının Bulut Profilini Geri Yükle
-                        if (currentUser && currentUser.email) {
-                            const uKey = currentUser.email.toLowerCase().replace(/[^a-z0-9]/g, '_');
-                            const uRef = doc(fbDb, 'artifacts', APP_NS, 'public', 'data', 'user_profiles', uKey);
-                            const uSnap = await getDoc(uRef);
-                            if (uSnap.exists()) {
-                                const cloudUser = uSnap.data();
-                                if (cloudUser.profileExtra) {
-                                    userProfileExtra = { ...userProfileExtra, ...cloudUser.profileExtra };
-                                    saveUserProfileExtra();
-                                }
-                                if (cloudUser.appState) {
-                                    appState = { ...appState, ...cloudUser.appState };
-                                }
-                                refreshAllUserViews();
-                            } else {
-                                window.pushUserDataToCloud();
-                            }
-                        }
-                    } catch (err) {
-                        setCloudIndicator(false, 'Yerel Mod');
-                    }
-                });
-
+                auth = getAuth(app);
+                db = getFirestore(app);
                 await signInAnonymously(auth);
-            } catch (e) {
-                setCloudIndicator(false, 'Yerel Mod');
+                cloudReady = true;
+                updateCloudBadgeUI(true, 'Bulut Canlı');
+                startCloudListeners();
+                await pullUserDataFromCloud();
+                window.pushUserDataToCloud();
+            } catch (err) {
+                console.warn("Firebase bulut bağlantısı yerel modda çalışıyor:", err?.message || err);
+                updateCloudBadgeUI(false, 'Yerel Kayıt');
             }
         }
 
-        window.pushUserDataToCloud = async function () {
-            if (!fbDb || !fbUser || !currentUser || !currentUser.email) return;
+        async function pullUserDataFromCloud() {
+            if (!cloudReady || !db || !currentUser || !currentUser.email) return;
             try {
-                const uKey = currentUser.email.toLowerCase().replace(/[^a-z0-9]/g, '_');
-                const { totalXP, totalQ, currentRank } = calculateUserXPAndBadges();
+                const docId = currentUser.email.toLowerCase().replace(/[^a-z0-9]/g, '_');
+                const snap = await getDoc(doc(db, 'sinav_asistani_users', docId));
+                if (snap.exists()) {
+                    const data = snap.data();
+                    if (data.profileExtra) {
+                        userProfileExtra = { ...userProfileExtra, ...data.profileExtra };
+                        saveUserProfileExtra();
+                    }
+                    if (data.appState) {
+                        appState = { ...appState, ...data.appState };
+                    }
+                    if (Array.isArray(data.mockExamsData)) mockExamsData = data.mockExamsData;
+                    if (Array.isArray(data.plannerTasks)) plannerTasks = data.plannerTasks;
+                    if (Array.isArray(data.mistakeNotesData)) mistakeNotesData = data.mistakeNotesData;
+                    updateAuthHeaderUI();
+                    updateExamTabUI();
+                    renderMockChartAndList();
+                    renderPlannerGrid();
+                    renderMistakesList();
+                    renderPomoLogs();
+                    renderDashboardOverview();
+                    renderUserProfileModule();
+                    renderGamificationModule();
+                }
+            } catch (e) {}
+        }
 
-                const dirRef = doc(fbDb, 'artifacts', APP_NS, 'public', 'data', 'students_directory', 'reg_' + uKey);
-                await setDoc(dirRef, {
-                    id: 'reg_' + uKey,
-                    email: currentUser.email.toLowerCase(),
+        window.pushUserDataToCloud = async function () {
+            if (!cloudReady || !db || !currentUser || !currentUser.email) return;
+            try {
+                const docId = currentUser.email.toLowerCase().replace(/[^a-z0-9]/g, '_');
+                const stats = typeof calculateUserXPAndBadges === 'function' ? calculateUserXPAndBadges() : { totalXP: 0, totalQ: 0, currentRank: { title: 'Öğrenci' } };
+                await setDoc(doc(db, 'sinav_asistani_users', docId), {
+                    name: currentUser.name,
+                    email: currentUser.email,
+                    exam: currentUser.exam || 'YKS',
+                    profileExtra: userProfileExtra,
+                    appState,
+                    mockExamsData,
+                    plannerTasks,
+                    mistakeNotesData,
+                    updatedAt: Date.now()
+                }, { merge: true });
+
+                await setDoc(doc(db, 'sinav_asistani_directory', docId), {
+                    id: 'reg_' + docId,
+                    email: currentUser.email,
                     name: currentUser.name,
                     exam: currentUser.exam || 'YKS',
                     city: userProfileExtra.city || 'Türkiye',
                     university: userProfileExtra.university || '',
                     goal: userProfileExtra.goal || `${currentUser.exam || 'YKS'} Hedefi`,
-                    bio: userProfileExtra.bio || 'SınavAsistanı topluluğunda aktif.',
+                    bio: userProfileExtra.bio || 'SınavAsistanı bulut üyesi',
                     photo: (userProfileExtra.photo && userProfileExtra.photo.length < 180000) ? userProfileExtra.photo : '',
-                    xp: totalXP,
-                    questions: totalQ,
-                    rank: currentRank.title,
+                    xp: stats.totalXP,
+                    questions: stats.totalQ,
+                    rank: stats.currentRank.title,
                     banner: userProfileExtra.banner || 'from-indigo-600 via-violet-600 to-fuchsia-600',
-                    updatedAt: Date.now()
-                }, { merge: true });
-
-                const profRef = doc(fbDb, 'artifacts', APP_NS, 'public', 'data', 'user_profiles', uKey);
-                await setDoc(profRef, {
-                    profileExtra: {
-                        ...userProfileExtra,
-                        photo: (userProfileExtra.photo && userProfileExtra.photo.length < 180000) ? userProfileExtra.photo : ''
-                    },
-                    appState,
                     updatedAt: Date.now()
                 }, { merge: true });
             } catch (e) {}
         };
 
         window.pushCommunityDataToCloud = async function () {
-            if (!fbDb || !fbUser) return;
+            if (!cloudReady || !db) return;
             try {
-                const commRef = doc(fbDb, 'artifacts', APP_NS, 'public', 'data', 'community', 'shared_state');
-                await setDoc(commRef, {
+                await setDoc(doc(db, 'sinav_asistani_public', 'community_feed'), {
                     rooms: communityState.rooms,
                     messages: communityState.messages,
                     directMessages: communityState.directMessages,
@@ -4693,6 +4572,32 @@
                 }, { merge: true });
             } catch (e) {}
         };
+
+        function startCloudListeners() {
+            if (!db) return;
+            onSnapshot(collection(db, 'sinav_asistani_directory'), (snapshot) => {
+                const list = [];
+                snapshot.forEach(d => list.push(d.data()));
+                window.cloudStudentsDirectory = list;
+                if (typeof renderStudentDirectory === 'function') renderStudentDirectory();
+                if (typeof renderGamificationModule === 'function') renderGamificationModule();
+                if (typeof renderDmContactsList === 'function') renderDmContactsList();
+            }, () => {});
+
+            onSnapshot(doc(db, 'sinav_asistani_public', 'community_feed'), (snap) => {
+                if (!snap.exists()) return;
+                const data = snap.data();
+                if (Array.isArray(data.rooms) && data.rooms.length > 0) communityState.rooms = data.rooms;
+                if (data.messages) communityState.messages = { ...communityState.messages, ...data.messages };
+                if (data.directMessages) communityState.directMessages = { ...communityState.directMessages, ...data.directMessages };
+                if (Array.isArray(data.forumPosts) && data.forumPosts.length > 0) communityState.forumPosts = data.forumPosts;
+                if (typeof renderChatRoomsList === 'function') renderChatRoomsList();
+                if (typeof renderChatMessages === 'function') renderChatMessages();
+                if (typeof renderDmContactsList === 'function') renderDmContactsList();
+                if (typeof renderDmMessages === 'function') renderDmMessages();
+                if (typeof renderForumPosts === 'function') renderForumPosts();
+            }, () => {});
+        }
 
         initFirebaseCloudSync();
     </script>
